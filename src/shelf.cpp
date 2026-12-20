@@ -51,8 +51,8 @@ void draw_caption(Image& image, const Entry& entry, const Font& font, const Them
                   mix(theme.background, colour, shown));
     };
     const Vec3 soft = mix(theme.background, theme.ink, 0.75f);
-    line(label(entry.status), 46, 28, theme.accent);
-    float baseline = 89;
+    line(label(entry.status), 44, 37, theme.accent);
+    float baseline = 91;
     if (text_width(font, entry.title, 46) <= room) {
         line(entry.title, baseline, 46, theme.ink);
     } else {
@@ -67,8 +67,8 @@ void draw_caption(Image& image, const Entry& entry, const Font& font, const Them
             line(lines[1], baseline += 32, 38, theme.ink);
         }
     }
-    line(entry.author, baseline += 32, 31, soft);
-    line(entry.note, baseline + 22, 20, soft);
+    line(entry.author, baseline += 35, 36, soft);
+    line(entry.note, baseline + 20, 20, soft);
 }
 
 }  // namespace

@@ -51,8 +51,8 @@ void draw_caption(Image& image, const Entry& entry, const Font& font, const Them
                   mix(theme.background, colour, shown));
     };
     const Vec3 soft = mix(theme.background, theme.ink, 0.75f);
-    line(label(entry.status), 58, 22, theme.accent);
-    float baseline = 98;
+    line(label(entry.status), 46, 28, theme.accent);
+    float baseline = 89;
     if (text_width(font, entry.title, 46) <= room) {
         line(entry.title, baseline, 46, theme.ink);
     } else {
@@ -61,13 +61,13 @@ void draw_caption(Image& image, const Entry& entry, const Font& font, const Them
         for (std::size_t i = 2; i < lines.size(); ++i) {
             lines[1] += " " + lines[i];
         }
-        baseline = 91;
+        baseline = 82;
         line(lines[0], baseline, 38, theme.ink);
         if (lines.size() > 1) {
             line(lines[1], baseline += 32, 38, theme.ink);
         }
     }
-    line(entry.author, baseline += 28, 25, soft);
+    line(entry.author, baseline += 32, 31, soft);
     line(entry.note, baseline + 22, 20, soft);
 }
 

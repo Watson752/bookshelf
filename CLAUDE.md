@@ -7,10 +7,11 @@ Each book slides off the shelf, turns to show its cover, and goes back before th
 
 ## How to work with me
 
-- One milestone at a time. Stop at the end of each one, show me the image, and wait for me to say go on.
-- I'm learning graphics and modern C++. Before new maths (camera, rotation, intersection, lighting), explain the idea in a few sentences.
-- Leave the core maths functions for me to write: give me the signature and a failing test, then review what I write. If I say "just do it", write it yourself.
-- Keep it simple. No engine, no class hierarchies, no new dependency without asking.
+- Write all the code yourself.
+- Keep explanations to a line or two.
+- Run the tests.
+- Commit after each milestone.
+- Only stop where I say.
 
 ## Decisions already made
 

@@ -1,3 +1,4 @@
+#include "colour.hpp"
 #include "near.hpp"
 #include "trace.hpp"
 
@@ -40,7 +41,7 @@ TEST_CASE("box: a ray running alongside a face misses") {
 
 TEST_CASE("box: moved and turned") {
     // After a quarter turn the long z side lies along x, so the front face is 1 from the centre.
-    const Box box{{0, 0, -4}, half_size, rotation_y(pi / 2), {1, 1, 1}};
+    const Box box{{0, 0, -4}, half_size, rotation_y(pi / 2)};
     const auto hit = intersect({{2.5f, 0, 10}, {0, 0, -1}}, box);
     REQUIRE(hit);
     CHECK(hit->distance == doctest::Approx(13));
@@ -57,4 +58,92 @@ TEST_CASE("diffuse: half at 60 degrees") {
 
 TEST_CASE("diffuse: never negative facing away") {
     CHECK(diffuse({0, 1, 0}, {0, -1, 0}) == 0);
+}
+
+// A plain red book, 0.2 thick, 1 tall and 0.5 deep, standing at the origin.
+Book red_book() {
+    Image cover(4, 8);
+    for (std::size_t i = 0; i < cover.rgb.size(); i += 3) {
+        cover.rgb[i] = 255;
+    }
+    return make_book(std::move(cover), 1, 0.2f);
+}
+
+TEST_CASE("book: takes its depth and spine colour from the cover") {
+    const Book book = red_book();
+    CHECK(book.size == near(0.2f, 1, 0.5f));
+    CHECK(book.cloth == near(1, 0, 0));
+}
+
+TEST_CASE("book: each side shows the right surface") {
+    const Book book = red_book();
+    const auto cover = intersect(Ray{{5, 0.5f, 0}, {-1, 0, 0}}, book);
+    REQUIRE(cover);
+    CHECK(cover->surface == Surface::cover);
+    CHECK(cover->distance == doctest::Approx(4.9f));
+    CHECK(cover->normal == near(1, 0, 0));
+
+    const auto spine = intersect(Ray{{0, 0.5f, 5}, {0, 0, -1}}, book);
+    REQUIRE(spine);
+    CHECK(spine->surface == Surface::spine);
+    CHECK(spine->distance == doctest::Approx(4.75f));
+
+    const auto back = intersect(Ray{{-5, 0.5f, 0}, {1, 0, 0}}, book);
+    REQUIRE(back);
+    CHECK(back->surface == Surface::cloth);
+
+    const auto top = intersect(Ray{{0, 5, 0}, {0, -1, 0}}, book);
+    REQUIRE(top);
+    CHECK(top->surface == Surface::pages);
+    CHECK(top->distance > 4);  // the pages sit a little below the covers
+}
+
+TEST_CASE("book: the spine curves away towards its edges") {
+    const Book book = red_book();
+    const auto right = intersect(Ray{{0.08f, 0.5f, 5}, {0, 0, -1}}, book);
+    REQUIRE(right);
+    CHECK(right->distance > 4.75f);
+    CHECK(right->normal.x > 0.1f);
+}
+
+TEST_CASE("colour: sRGB survives a round trip") {
+    for (int i = 0; i < 256; ++i) {
+        CHECK(to_byte(to_linear(static_cast<float>(i) / 255)) == i);
+    }
+}
+
+TEST_CASE("render: exact background, a shadow on the shelf, and the same picture twice") {
+    const Scene scene{
+        .camera = {.position = {0, 1, 5}, .target = {0, 0.4f, 0}, .vertical_fov = pi / 8},
+        .book = red_book(),
+        .shelf = {.centre = {0, -0.1f, 0}, .half_size = {2, 0.1f, 1}, .rotation = {}},
+        .light = {.position = {-5, 5, 0}, .radius = 0.1f, .strength = 1, .to_fill = {0, 0, 1}, .fill = 0, .ambient = 0.1f},
+    };
+    const Layers layers = trace(scene, 60, 30, 16);
+
+    const Image image = colour(layers, {.background = hex(0xf4f0e8), .shelf = hex(0xffffff)});
+    CHECK(image.rgb[0] == 0xf4);
+    CHECK(image.rgb[1] == 0xf0);
+    CHECK(image.rgb[2] == 0xe8);
+
+    // The light is on the left, so the shelf just right of the book is darker than on the left.
+    const auto shelf_at = [&](Vec3 p) {
+        Layer best{};
+        float closest = 1;
+        for (int y = 0; y < 30; ++y) {
+            for (int x = 0; x < 60; ++x) {
+                const Ray ray = camera_ray(scene.camera, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, 60, 30);
+                const float miss = length(normalize(p - ray.origin) - ray.direction);
+                if (miss < closest) {
+                    closest = miss;
+                    best = layers.pixels[static_cast<std::size_t>(y * 60 + x)];
+                }
+            }
+        }
+        return best.shelf_light;
+    };
+    CHECK(shelf_at({0.35f, 0, 0}) < 0.5f * shelf_at({-0.35f, 0, 0}));
+
+    const Image again = colour(trace(scene, 60, 30, 16), {.background = hex(0xf4f0e8), .shelf = hex(0xffffff)});
+    CHECK(image.rgb == again.rgb);
 }

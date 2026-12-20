@@ -15,8 +15,12 @@ struct Image {
         : width(w), height(h), rgb(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 3) {}
 
     // The first of the three bytes of the pixel at column x, row y.
-    std::uint8_t* pixel(int x, int y) {
-        return &rgb[(static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 3];
+    std::uint8_t* pixel(int x, int y) { return &rgb[offset(x, y)]; }
+    const std::uint8_t* pixel(int x, int y) const { return &rgb[offset(x, y)]; }
+
+private:
+    std::size_t offset(int x, int y) const {
+        return (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 3;
     }
 };
 

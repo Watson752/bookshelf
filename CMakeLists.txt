@@ -16,10 +16,11 @@ add_library(stb STATIC third_party/stb.cpp)
 target_include_directories(stb SYSTEM PUBLIC third_party/stb)
 
 # Everything except main(), so the program and the tests share it.
-add_library(bookshelf_core STATIC src/output.cpp src/scene.cpp src/trace.cpp)
+find_package(Threads REQUIRED)
+add_library(bookshelf_core STATIC src/library.cpp src/output.cpp src/scene.cpp src/trace.cpp)
 target_include_directories(bookshelf_core PUBLIC src)
 target_compile_options(bookshelf_core PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(bookshelf_core PRIVATE stb)
+target_link_libraries(bookshelf_core PRIVATE stb Threads::Threads)
 
 add_executable(bookshelf src/main.cpp)
 target_compile_options(bookshelf PRIVATE -Wall -Wextra -Wpedantic)

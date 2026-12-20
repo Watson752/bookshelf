@@ -44,10 +44,9 @@ Scene empty_shelf() {
 }
 
 void draw_caption(Image& image, const Entry& entry, const Font& font, const Theme& theme, float shown) {
-    constexpr float left = 50, room = 530;  // up to where the book shows its cover
+    constexpr float middle = 315, room = 530;  // of the space beside the book on show
     const auto line = [&](const std::string& text, float baseline, float size, Vec3 colour) {
-        const std::string fits = shorten_text(font, text, size, room);
-        draw_text(image, font, fits, left + text_width(font, fits, size) / 2, baseline, size,
+        draw_text(image, font, shorten_text(font, text, size, room), middle, baseline, size,
                   mix(theme.background, colour, shown));
     };
     const Vec3 soft = mix(theme.background, theme.ink, 0.75f);

@@ -9,7 +9,7 @@
 #include "text.hpp"
 
 // In the order they stand on the shelf.
-enum class Status { reading, read, want };
+enum class Status { read, reading, want };
 
 const char* label(Status status);
 
@@ -23,8 +23,12 @@ struct Entry {
     int pages = 0;  // 0 if not known
 };
 
-// Reads books.yml: books being read first, then read, then wanted, and at most `most` of them.
-// Covers are still empty. Throws std::runtime_error saying what is wrong with the file.
+// Leaves at most `most` books, in the same order. The ones being read are kept first, then the
+// ones already read, then the wanted ones.
+void keep_books(std::vector<Entry>& entries, std::size_t most);
+
+// Reads books.yml: books already read first, then the ones being read, then the wanted ones, and
+// at most `most` of them, chosen as above. Covers are still empty. Throws std::runtime_error saying what is wrong with the file.
 std::vector<Entry> load_books(const std::filesystem::path& path, std::size_t most);
 
 // A number that looks random but is always the same for the same text.

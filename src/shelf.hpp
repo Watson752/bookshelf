@@ -45,6 +45,6 @@ struct Plan {
 };
 
 // The best plan whose size is within the limit. First lowers the quality of moving frames, but not
-// so far that blocks show, then the frame rate, and only then takes books off the end of the shelf.
+// so far that blocks show, then the frame rate, and only then takes books off the shelf.
 // size_of gives the size of the biggest file in bytes. Throws std::runtime_error if nothing fits.
 Plan fit(int books, std::size_t limit, const std::function<std::size_t(const Plan&)>& size_of);

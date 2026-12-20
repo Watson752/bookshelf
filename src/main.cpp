@@ -41,7 +41,7 @@ int main(int argc, char** argv) {
         const Plan plan = fit(static_cast<int>(entries.size()), limit, [&](const Plan& attempt) {
             if (attempt.books != traced_books || attempt.frames_per_second != pictures.moves) {
                 const auto start = Clock::now();
-                entries.erase(entries.begin() + attempt.books, entries.end());
+                keep_books(entries, static_cast<std::size_t>(attempt.books));
                 pictures = render(arrange(entries, font), entries, font, themes, attempt.frames_per_second);
                 traced_books = attempt.books;
                 std::cout << "Traced " << attempt.books << " books at " << attempt.frames_per_second

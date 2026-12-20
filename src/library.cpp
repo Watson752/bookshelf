@@ -108,6 +108,16 @@ std::uint32_t hash_text(const std::string& text) {
     return hash ^ (hash >> 15);
 }
 
+void keep_books(std::vector<Entry>& entries, std::size_t most) {
+    for (const Status least : {Status::want, Status::read, Status::reading}) {
+        for (std::size_t i = entries.size(); i-- > 0 && entries.size() > most;) {
+            if (entries[i].status == least) {
+                entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+        }
+    }
+}
+
 std::vector<Entry> load_books(const std::filesystem::path& path, std::size_t most) {
     const auto fail = [&](const std::string& problem) -> void {
         throw std::runtime_error(path.filename().string() + ": " + problem);
@@ -162,9 +172,7 @@ std::vector<Entry> load_books(const std::filesystem::path& path, std::size_t mos
         }
         entries.push_back(std::move(entry));
     }
+    keep_books(entries, most);
     std::ranges::stable_sort(entries, {}, &Entry::status);
-    if (entries.size() > most) {
-        entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(most), entries.end());
-    }
     return entries;
 }

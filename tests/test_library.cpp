@@ -14,7 +14,7 @@ std::vector<Entry> load(const std::string& text, std::size_t most = 10) {
 
 }  // namespace
 
-TEST_CASE("books: reading first, then read, then wanted, in the order of the file") {
+TEST_CASE("books: read first, then the ones being read, then wanted, each in the order of the file") {
     const std::string text = R"(
 - {title: A, status: want}
 - {title: B, author: Someone, status: read, isbn: 978-0-14-143947-1}
@@ -22,18 +22,25 @@ TEST_CASE("books: reading first, then read, then wanted, in the order of the fil
 - {title: 1984, status: read}
 - {title: E}
 )";
+    const auto titles = [&](std::size_t most) {
+        std::string all;
+        for (const Entry& entry : load(text, most)) {
+            all += entry.title + " ";
+        }
+        return all;
+    };
+    CHECK(titles(10) == "B 1984 C A E ");
+    // With less room, wanted books go first and the ones being read go last.
+    CHECK(titles(4) == "B 1984 C A ");
+    CHECK(titles(2) == "B C ");
+    CHECK(titles(1) == "C ");
+
     const auto books = load(text);
-    REQUIRE(books.size() == 5);
-    CHECK(books[0].title == "C");
-    CHECK(books[0].pages == 321);
-    CHECK(books[0].note == "Good");
-    CHECK(books[1].title == "B");
-    CHECK(books[1].author == "Someone");
-    CHECK(books[1].isbn == "9780141439471");
-    CHECK(books[2].title == "1984");
-    CHECK(books[3].title == "A");
+    CHECK(books[0].author == "Someone");
+    CHECK(books[0].isbn == "9780141439471");
+    CHECK(books[2].pages == 321);
+    CHECK(books[2].note == "Good");
     CHECK(books[4].status == Status::want);
-    CHECK(load(text, 2).back().title == "B");  // the ones being read are kept
 }
 
 TEST_CASE("books: a mistake in the file says where it is") {

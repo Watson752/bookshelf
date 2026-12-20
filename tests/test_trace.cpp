@@ -122,7 +122,7 @@ TEST_CASE("shelf: darkest where the book touches it, and lighter once the book l
     };
     // Straight down on the shelf. Pixels count out from the book, whose side is at x = 0.1.
     const auto brightness_at = [&](float x) {
-        const Layers layers = trace(scene, 100, 100, 64);
+        const Layers layers = trace(scene, 100, 100, {64, 64});
         const float half_view = 5 * std::tan(pi / 16);
         const auto column = static_cast<std::size_t>((x / half_view + 1) * 50);
         return layers.pixels[50 * 100 + column].shelf_light;
@@ -140,7 +140,7 @@ TEST_CASE("render: exact background, a shadow on the shelf, and the same picture
         .shelf = {.centre = {0, -0.1f, 0}, .half_size = {2, 0.1f, 1}, .rotation = {}},
         .light = {.position = {-5, 5, 0}, .radius = 0.1f, .strength = 1, .reach = 7, .to_fill = {0, 0, 1}, .fill = 0, .ambient = 0.1f},
     };
-    const Layers layers = trace(scene, 60, 30, 16);
+    const Layers layers = trace(scene, 60, 30, {16, 16});
 
     const Image image = colour(layers, {.background = hex(0xf4f0e8), .shelf = hex(0xffffff)});
     CHECK(image.rgb[0] == 0xf4);
@@ -153,7 +153,7 @@ TEST_CASE("render: exact background, a shadow on the shelf, and the same picture
         float closest = 1;
         for (int y = 0; y < 30; ++y) {
             for (int x = 0; x < 60; ++x) {
-                const Ray ray = camera_ray(scene.camera, static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, 60, 30);
+                const Ray ray = camera_ray(make_view(scene.camera, 60, 30), static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f);
                 const float miss = length(normalize(p - ray.origin) - ray.direction);
                 if (miss < closest) {
                     closest = miss;
@@ -165,6 +165,6 @@ TEST_CASE("render: exact background, a shadow on the shelf, and the same picture
     };
     CHECK(shelf_at({0.35f, 0, 0}) < 0.5f * shelf_at({-0.35f, 0, 0}));
 
-    const Image again = colour(trace(scene, 60, 30, 16), {.background = hex(0xf4f0e8), .shelf = hex(0xffffff)});
+    const Image again = colour(trace(scene, 60, 30, {16, 16}), {.background = hex(0xf4f0e8), .shelf = hex(0xffffff)});
     CHECK(image.rgb == again.rgb);
 }

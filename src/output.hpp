@@ -32,3 +32,13 @@ private:
 
 // Throws std::runtime_error if the file can't be written.
 void save_png(const Image& image, const std::filesystem::path& path);
+
+struct Frame {
+    const Image* image;
+    int milliseconds;
+    float quality;  // 0 to 100
+};
+
+// Saves an endlessly looping animated WebP. Each frame stores only the rectangle that
+// changed since the one before. Throws std::runtime_error.
+void save_webp(const std::vector<Frame>& frames, const std::filesystem::path& path);

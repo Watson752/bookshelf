@@ -47,9 +47,22 @@ struct Scene {
     Light light;
 };
 
+// A camera with everything worked out that is the same for every ray of a picture.
+struct View {
+    Vec3 position;
+    Vec3 forward, right, up;
+    float half_width, half_height;  // of the picture, one unit in front of the camera
+    float width, height;            // in pixels
+};
+
+View make_view(const Camera& camera, int width, int height);
+
 // The ray from the camera through a point on the picture. x and y are in pixels from
 // the top left corner, so the middle of the first pixel is (0.5, 0.5).
-Ray camera_ray(const Camera& camera, float x, float y, int width, int height);
+Ray camera_ray(const View& view, float x, float y);
+
+// The other way round: where a point in the scene appears on the picture, in pixels. z is 0.
+Vec3 project(const View& view, Vec3 point);
 
 // A book standing at the origin. Its depth follows the cover's shape, and its spine
 // takes the colour of the cover's left edge, with the title running up it.

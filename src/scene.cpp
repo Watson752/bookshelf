@@ -6,17 +6,28 @@
 
 #include "colour.hpp"
 
-Ray camera_ray(const Camera& camera, float x, float y, int width, int height) {
+View make_view(const Camera& camera, int width, int height) {
     const Vec3 forward = normalize(camera.target - camera.position);
     const Vec3 right = normalize(cross(forward, {0, 1, 0}));
-    const Vec3 up = cross(right, forward);
-
-    // The picture is a window one unit in front of the camera.
     const float half_height = std::tan(camera.vertical_fov / 2);
-    const float half_width = half_height * static_cast<float>(width) / static_cast<float>(height);
-    const float across = 2 * x / static_cast<float>(width) - 1;
-    const float upwards = 1 - 2 * y / static_cast<float>(height);
-    return {camera.position, normalize(forward + right * (across * half_width) + up * (upwards * half_height))};
+    const float w = static_cast<float>(width), h = static_cast<float>(height);
+    return {camera.position, forward, right, cross(right, forward), half_height * w / h, half_height, w, h};
+}
+
+Ray camera_ray(const View& view, float x, float y) {
+    // The picture is a window one unit in front of the camera.
+    const float across = 2 * x / view.width - 1;
+    const float upwards = 1 - 2 * y / view.height;
+    return {view.position, normalize(view.forward + view.right * (across * view.half_width) +
+                                     view.up * (upwards * view.half_height))};
+}
+
+Vec3 project(const View& view, Vec3 point) {
+    const Vec3 path = point - view.position;
+    const float depth = dot(path, view.forward);
+    const float across = dot(path, view.right) / (depth * view.half_width);
+    const float upwards = dot(path, view.up) / (depth * view.half_height);
+    return {(across + 1) / 2 * view.width, (1 - upwards) / 2 * view.height, 0};
 }
 
 namespace {

@@ -53,8 +53,15 @@ struct Theme {
     Vec3 shelf;
 };
 
+// Rays per pixel. The shelf has its own number, because it must not change when the book
+// switches between moving and resting: that would flicker, and make the file bigger.
+struct Samples {
+    int book;
+    int shelf;  // at least as many as for the book
+};
+
 // The slow part. Uses every core, and gives the same result however many there are.
-Layers trace(const Scene& scene, int width, int height, int samples);
+Layers trace(const Scene& scene, int width, int height, Samples samples);
 
 // The quick part, once per theme.
 Image colour(const Layers& layers, const Theme& theme);

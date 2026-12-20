@@ -173,9 +173,9 @@ Material material_at(const Book& book, const Shape& shape, const BookHit& hit) {
 
 // Evenly spread "random" numbers: each pixel starts somewhere else, then takes the same
 // well-spaced steps. Whole-number arithmetic, so it is the same on every machine.
-class Samples {
+class Random {
 public:
-    Samples(int x, int y, int index) {
+    Random(int x, int y, int index) {
         std::uint32_t seed = scramble(static_cast<std::uint32_t>(y) * 65536u + static_cast<std::uint32_t>(x) + 1);
         for (std::size_t i = 0; i < values_.size(); ++i) {
             seed = scramble(seed + 0x9e3779b9u);
@@ -207,7 +207,7 @@ struct Lighting {
 };
 
 // face is the true surface direction. normal may be tilted to fake a small dent.
-Lighting light_at(const Scene& scene, Vec3 point, Vec3 face, Vec3 normal, Vec3 to_eye, const Samples& random) {
+Lighting light_at(const Scene& scene, Vec3 point, Vec3 face, Vec3 normal, Vec3 to_eye, const Random& random) {
     const Light& light = scene.light;
     const Vec3 start = point + face * tiny;
     Lighting result{light.fill * diffuse(normal, light.to_fill), 0};
@@ -261,7 +261,7 @@ float contact_shadow(const Book& book, const Shape& shape, Vec3 point) {
     return 1 - 0.45f * std::exp(-away / 0.07f) - 0.35f * std::exp(-away / 0.015f);
 }
 
-void add_sample(Layer& layer, const Scene& scene, const Shape& shape, const Ray& ray, const Samples& random) {
+void add_sample(Layer& layer, const Scene& scene, const Shape& shape, const Ray& ray, const Random& random) {
     const std::optional<BookHit> book = intersect(ray, scene.book);
     const std::optional<Hit> shelf = intersect(ray, scene.shelf);
     const Vec3 to_eye = -ray.direction;
@@ -286,6 +286,30 @@ void add_sample(Layer& layer, const Scene& scene, const Shape& shape, const Ray&
                              (shelf->normal.y > 0.5f ? contact_shadow(scene.book, shape, point) : 1.0f);
         layer.shelf_cover += 1;
     }
+}
+
+// A rectangle of pixels that an object can't reach outside of.
+struct Area {
+    float left = infinity, top = infinity, right = -infinity, bottom = -infinity;
+
+    bool contains(int x, int y) const {
+        const float px = static_cast<float>(x), py = static_cast<float>(y);
+        return px + 1 >= left && px <= right && py + 1 >= top && py <= bottom;
+    }
+};
+
+// Project the eight corners of the box around an object. Everything inside lands between them.
+Area area_on_picture(const View& view, const Mat3& rotation, Vec3 origin, Vec3 low, Vec3 high) {
+    Area area;
+    for (int corner = 0; corner < 8; ++corner) {
+        const Vec3 local{corner & 1 ? high.x : low.x, corner & 2 ? high.y : low.y, corner & 4 ? high.z : low.z};
+        const Vec3 p = project(view, origin + rotation * local);
+        area.left = std::min(area.left, p.x - 1);  // a pixel to spare, for rounding
+        area.right = std::max(area.right, p.x + 1);
+        area.top = std::min(area.top, p.y - 1);
+        area.bottom = std::max(area.bottom, p.y + 1);
+    }
+    return area;
 }
 
 }  // namespace
@@ -367,23 +391,31 @@ std::optional<BookHit> intersect(const Ray& ray, const Book& book) {
 
 float diffuse(Vec3 normal, Vec3 to_light) { return std::max(0.0f, dot(normal, to_light)); }
 
-Layers trace(const Scene& scene, int width, int height, int samples) {
+Layers trace(const Scene& scene, int width, int height, Samples samples) {
     Layers layers{width, height, std::vector<Layer>(static_cast<std::size_t>(width) * static_cast<std::size_t>(height))};
     const Shape shape(scene.book.size);
+    const View view = make_view(scene.camera, width, height);
+    const Area book = area_on_picture(view, scene.book.rotation, scene.book.base,
+                                      {-shape.half, 0, shape.back}, {shape.half, shape.height, shape.joint + shape.bulge});
+    const Area shelf = area_on_picture(view, scene.shelf.rotation, scene.shelf.centre, -scene.shelf.half_size,
+                                       scene.shelf.half_size);
 
     // Each thread takes the next free row until none are left.
     std::atomic<int> next_row = 0;
     const auto work = [&] {
         for (int y = next_row++; y < height; y = next_row++) {
             for (int x = 0; x < width; ++x) {
-                Layer sum;
-                for (int i = 0; i < samples; ++i) {
-                    const Samples random(x, y, i);
-                    const Ray ray = camera_ray(scene.camera, static_cast<float>(x) + random[0],
-                                               static_cast<float>(y) + random[1], width, height);
-                    add_sample(sum, scene, shape, ray, random);
+                if (!book.contains(x, y) && !shelf.contains(x, y)) {
+                    continue;  // empty background
                 }
-                const float share = 1 / static_cast<float>(samples);
+                Layer sum;
+                int taken = 0;
+                while (taken < (sum.book_cover > 0 ? samples.book : samples.shelf)) {
+                    const Random random(x, y, taken++);
+                    add_sample(sum, scene, shape,
+                               camera_ray(view, static_cast<float>(x) + random[0], static_cast<float>(y) + random[1]), random);
+                }
+                const float share = 1 / static_cast<float>(taken);
                 layers.pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) +
                               static_cast<std::size_t>(x)] = {sum.book * share, sum.book_cover * share,
                                                               sum.shelf_light * share, sum.shelf_cover * share};

@@ -1,107 +1,96 @@
 # bookshelf
 
-Your reading list as a small animated 3D bookshelf, for your GitHub profile README.
+Your reading list as a 3D bookshelf: more pages make a thicker book, and one at a
+time they slide out, turn to show their cover, and go back. An
+animated picture for your GitHub profile README, ray traced in C++ by a GitHub
+Action, redrawn whenever your list changes, that follows the reader's light or
+dark theme.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Watson752/bookshelf/bookshelf/books-dark.webp" />
   <img src="https://raw.githubusercontent.com/Watson752/bookshelf/bookshelf/books-light.webp" width="100%" alt="A 3D bookshelf. One book at a time slides out, turns to show its cover, and goes back" />
 </picture>
 
-You list your books in one file. A GitHub Action finds the covers, draws the shelf, and draws it again whenever the list changes. There are no covers to collect, and no key is needed.
+<sub>Seven sample books, from <a href="books.yml">books.yml</a>.</sub>
 
-## Add it to your profile
+## How the shelf is made
+
+You write a list of titles. For each one, the action looks for the cover and the
+page count on [Hardcover](https://hardcover.app) if you gave it a key, then on
+[Open Library](https://openlibrary.org). If neither has a usable cover, it draws a
+simple one.
+
+The shelf is then drawn by a small ray tracer in C++20. It runs on the CPU, since
+GitHub's standard machines have no graphics card. For every frame it follows rays
+from a camera to the books and the lamp, which gives the perspective, the soft
+shadows and the slight shine. The books are traced once and coloured twice, for
+light and dark.
+
+The frames become two animated WebP files of at most 4 MB each. Only the parts of
+the picture that change are stored. They go on a branch of their own with a single
+commit, replaced each time, so old pictures don't fill up your repo.
+
+## The books
+
+| | Driven by |
+| --- | --- |
+| One book | each entry in `books.yml`, up to twelve |
+| Place on the shelf | its `status`: read on the left, then reading, then want. Within those, the order of your list |
+| Thickness | its page count. On a full shelf all books get thinner together, so the order stays right |
+| Cover | the edition found by ISBN, or else by title and author |
+| Spine | the artwork of the cover, continued around the edge, since neither site has pictures of spines |
+| Height | varied slightly by title, so the row looks natural. It isn't the real height |
+| Red line beside the cover | `status`: Reading now, Read or Want to Read |
+
+## Use it on your profile
 
 Your profile repo is the one with the same name as your username.
 
-**1. Add your books** as `books.yml`:
+1. Add your books to it as `books.yml`:
 
-```yaml
-- title: Frankenstein
-  author: Mary Shelley
-  status: reading
+   ```yaml
+   - title: Frankenstein
+     author: Mary Shelley
+     status: reading
 
-- title: Flatland
-  author: Edwin A. Abbott
-  status: read
-```
+   - title: Flatland
+     author: Edwin A. Abbott
+     status: read
+   ```
 
-**2. Add the workflow** as `.github/workflows/bookshelf.yml`. If your default branch isn't `main`, change that line.
+2. Copy [examples/profile-workflow.yml](examples/profile-workflow.yml) to
+   `.github/workflows/bookshelf.yml`.
 
-```yaml
-name: Bookshelf
+3. Push both. The first run takes a few minutes and puts the pictures on a new
+   branch called `bookshelf`.
 
-on:
-  push:
-    branches: [main]
-    paths: [books.yml, .github/workflows/bookshelf.yml]
-  workflow_dispatch:
-    inputs:
-      change:
-        description: What to do
-        type: choice
-        options: [add, change status, remove, redraw]
-      title:
-        description: Title
-      author:
-        description: Author
-      status:
-        description: Status, for add and change status
-        type: choice
-        options: [Want to Read, Reading now, Read]
-      isbn:
-        description: ISBN of your edition (optional)
+4. Show the shelf in your README, with your username in place of each `USER`:
 
-# One at a time, and the rest wait for their turn.
-concurrency:
-  group: bookshelf
-  queue: max
+   ```html
+   <picture>
+     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/USER/USER/bookshelf/books-dark.webp" />
+     <img src="https://raw.githubusercontent.com/USER/USER/bookshelf/books-light.webp" width="100%" alt="My bookshelf" />
+   </picture>
+   ```
 
-permissions:
-  contents: write
+### Change your shelf without editing files
 
-jobs:
-  draw:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: Watson752/bookshelf@v1
-        with:
-          hardcover-key: ${{ secrets.HARDCOVER_TOKEN }}
-          change: ${{ inputs.change }}
-          title: ${{ inputs.title }}
-          author: ${{ inputs.author }}
-          status: ${{ inputs.status }}
-          isbn: ${{ inputs.isbn }}
-```
+Open the **Actions** tab, choose **Bookshelf**, press **Run workflow**, and pick one:
 
-**3. Push both files.** The first run takes a few minutes and puts the pictures on a new branch called `bookshelf`.
+- **add**: fill in the title, and preferably the author and status.
+- **change status**: fill in the title and the new status. An ISBN typed here is
+  saved too, which is a way to fix a wrong cover.
+- **remove**: fill in the title.
+- **redraw**: nothing to fill in. It draws the shelf again even if nothing changed.
 
-**4. Show the shelf** in your README. Replace `USER` with your username, in both places:
+The run updates `books.yml`, commits it in your name, and draws the new shelf.
 
-```html
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/USER/USER/bookshelf/books-dark.webp" />
-  <img src="https://raw.githubusercontent.com/USER/USER/bookshelf/books-light.webp" width="100%" alt="My bookshelf" />
-</picture>
-```
+### Better covers with a Hardcover key
 
-### Optional: a Hardcover key
-
-Without a key, covers come from Open Library. With a key for [Hardcover](https://hardcover.app), the action looks there first, and also gets the page counts from there, which set how thick each book is. Make a key in your Hardcover account settings, then save it in your repo under **Settings > Secrets and variables > Actions** as `HARDCOVER_TOKEN`. Run the workflow once with **redraw**. If the key expires, the shelf carries on with Open Library.
-
-## Change your shelf without editing files
-
-1. Open the **Actions** tab of your repo and choose **Bookshelf** on the left.
-2. Press **Run workflow**.
-3. Choose what to do:
-   - **add**: fill in the title, and preferably the author and status.
-   - **change status**: fill in the title and the new status. An ISBN typed here is saved too, which is a way to fix a wrong cover.
-   - **remove**: fill in the title.
-   - **redraw**: nothing to fill in. It draws the shelf again even if nothing changed.
-4. Press the green **Run workflow** button.
-
-The run updates `books.yml`, commits it in your name, and draws the new shelf. Capitals in the title don't matter. If the book isn't there, or is already there, the run stops and its page says so. The README may show the old picture for about five more minutes, because GitHub keeps a copy.
+This is optional. Make a key in your Hardcover account settings, save it in your repo
+under **Settings > Secrets and variables > Actions** as `HARDCOVER_TOKEN`, and run the
+workflow once with **redraw**. Never put the key in a file. If it expires, the shelf
+carries on with Open Library.
 
 ## Options
 
@@ -127,23 +116,75 @@ For the action, under `with:`:
 
 `change`, `title`, `author`, `status` and `isbn` carry what was typed into the form.
 
-## How it works
+## Limitations
 
-It is a small ray tracer in C++20 that runs on the CPU, since GitHub's machines have no graphics card. For every frame it follows rays from a camera to the books and the lamp, which gives the perspective, the soft shadows and the slight shine.
+**What it can't show**
 
-- **Covers** come from Hardcover, by ISBN and then by title and author, then from Open Library in the same way. Pictures at least 300 px wide come first, then smaller ones down to 200 px. If there is nothing that big, it draws a simple cover.
-- **Spines** continue the artwork of the cover, because neither site has pictures of spines.
-- **Light and dark** are two files. The books are traced once and coloured twice.
-- **Size** stays under 4 MB a file. Only the parts of the picture that change are stored. If that isn't enough, the quality goes down a little, then the frame rate. Books are only left out as a last resort, and the run then shows a warning.
-- **The `bookshelf` branch** has one commit, replaced each time, so old pictures don't fill up your repo. Its `covers.yml` records the source and edition of each cover, so your covers stay the same from run to run.
-- **If something goes wrong**, the last good shelf stays. That includes a cover that worked before and can't be downloaded now.
-- **If nothing changed**, the run stops after a few seconds.
+- **Twelve books at most.** More would make the spines too thin to read.
+- **Not interactive.** A README can only show pictures, so you can't click a book or
+  turn it yourself. With twelve books, one full round takes a little over a minute.
+- **Spines are invented**, and every book is drawn as a hardcover, paperbacks included.
+- **Latin letters only** in the text it draws. The font has no Greek, Cyrillic, Arabic,
+  Indian or East Asian letters. Covers in those scripts are fine, as they are pictures.
+- **The picture isn't a list.** A screen reader only gets the `alt` text you write, so
+  put your titles there or in the README if that matters to you.
 
-To run it on your own computer, install CMake, a C++20 compiler, libwebp, yaml-cpp and libcurl:
+**What depends on others**
+
+- **Covers are only as good as the source.** You may get another edition, a worn copy, or
+  a library copy with a barcode. An `isbn` usually fixes it. Pictures under 200 px wide
+  are skipped.
+- **Page counts can be missing.** If no site has one, the thickness is a guess, unless you
+  give `pages`.
+- **Hardcover's API is in beta and its keys expire.** The shelf then uses Open Library.
+- **New pictures can take about five minutes to appear**, because GitHub keeps a copy.
+
+### Bottlenecks
+
+Measured with twelve books on a machine with two CPU cores:
+
+| Step | Time | Grows with |
+| --- | --- | --- |
+| Tracing the frames | 177 s, or about 15 s a book | books, frames and rays per pixel |
+| Writing both WebP files | 7 s a try, 2 tries | how often the result is over 4 MB |
+
+- **Tracing is nearly all of the time.** It uses every core, so a machine with more of
+  them is faster.
+- **File size comes next.** Twelve books come to about 3.7 MB for each theme, close to the
+  limit. If it doesn't fit, the quality of the moving frames goes down first, then the
+  frame rate, which means tracing again. Books are only left out as a last resort, and
+  the run then shows a warning.
+- **Any change redraws everything**, even a new note on one book. If nothing changed, the
+  run stops after a few seconds.
+
+## Future work
+
+**Next**
+
+- [ ] Trace only the books that changed, and reuse the rest
+- [ ] Download a ready-made program instead of compiling it on the first run
+- [ ] A still picture for readers who turned on reduced motion
+- [ ] Write the `alt` text from the list
+- [ ] Paperbacks, with a thin cover and a flat spine
+
+**Later**
+
+- [ ] An interactive page, drawn from the same `books.yml`, that the README picture links to
+- [ ] A web page to search for books, preview the shelf and copy the list
+- [ ] Import from Goodreads, and reading status from Hardcover
+- [ ] Your own pictures for covers and spines
+- [ ] Several shelves, for lists longer than twelve
+- [ ] Fonts for more scripts, and more colour themes
+
+Ideas and fixes are welcome in the [issues](https://github.com/Watson752/bookshelf/issues).
+
+## Run locally
+
+Needs CMake, a C++20 compiler, libwebp, yaml-cpp and libcurl.
 
 ```sh
 cmake --preset release && cmake --build --preset release
-./build/release/bookshelf books.yml out
+./build/release/bookshelf books.yml out       # out/books-light.webp and out/books-dark.webp
 ctest --preset release
 ```
 
@@ -151,7 +192,9 @@ ctest --preset release
 
 - Covers: [Hardcover](https://hardcover.app) and [Open Library](https://openlibrary.org)
 - Idea: [mawise/bookshelf](https://github.com/mawise/bookshelf)
-- Colours: [monex00/nagare](https://github.com/monex00/nagare)
+- Colours, and the layout of this page: [monex00/nagare](https://github.com/monex00/nagare)
 - Font: [Crimson Text](https://fonts.google.com/specimen/Crimson+Text), under the [Open Font License](fonts/OFL.txt)
 
-The code is under the [MIT License](LICENSE).
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,36 @@
+# Your reading list. Edit this file and push: the shelf redraws itself.
+# status: reading, read or want     note: optional, one short line
+# Covers are found by title and author. If one is wrong, add the ISBN of your edition:
+#   isbn: "9780141439471"
+# or point to a picture of your own, as a link or a file in this folder:
+#   cover: my-cover.jpg
+# These are placeholders. Replace them with your own books.
+
+- title: Frankenstein
+  author: Mary Shelley
+  status: reading
+  note: Placeholder note, or leave this out
+
+- title: The Time Machine
+  author: H. G. Wells
+  status: read
+
+- title: Twenty Thousand Leagues Under the Sea
+  author: Jules Verne
+  status: want
+
+- title: Flatland
+  author: Edwin A. Abbott
+  status: read
+
+- title: Meditations
+  author: Marcus Aurelius
+  status: want
+
+- title: The Art of War
+  author: Sun Tzu
+  status: read
+
+- title: The War of the Worlds
+  author: H. G. Wells
+  status: want

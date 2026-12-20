@@ -1,0 +1,74 @@
+# Where each cover came from. Written by the program, so there is no need to edit it.
+# complete is false if a site was down, and then the next run looks again.
+complete: true
+covers:
+  "flatland-14abcf66":
+    title: "Flatland"
+    source: Open Library
+    edition: "cover 49411"
+    url: "https://covers.openlibrary.org/b/id/49411-L.jpg?default=false"
+    pages: 110
+    pages_from: "Open Library"
+    asked_hardcover: false
+    asked_open_library: true
+    look_again: false
+  "frankenstein-8ffb76ac":
+    title: "Frankenstein"
+    source: Open Library
+    edition: "OL35649409M"
+    url: "https://covers.openlibrary.org/b/id/12356249-L.jpg?default=false"
+    pages: 240
+    pages_from: "Open Library"
+    asked_hardcover: false
+    asked_open_library: true
+    look_again: false
+  "meditations-a4d6384d":
+    title: "Meditations"
+    source: Open Library
+    edition: "OL9863622M"
+    url: "https://covers.openlibrary.org/b/id/211529-L.jpg?default=false"
+    pages: 204
+    pages_from: "Open Library"
+    asked_hardcover: false
+    asked_open_library: true
+    look_again: false
+  "the-art-of-war-54166a88":
+    title: "The Art of War"
+    source: Open Library
+    edition: "OL61793069M"
+    url: "https://covers.openlibrary.org/b/id/15218403-L.jpg?default=false"
+    pages: 92
+    pages_from: "Open Library"
+    asked_hardcover: false
+    asked_open_library: true
+    look_again: false
+  "the-time-machine-858ab6a9":
+    title: "The Time Machine"
+    source: Open Library
+    edition: "ISBN 9780451470706"
+    url: "https://covers.openlibrary.org/b/isbn/9780451470706-L.jpg?default=false"
+    pages: 120
+    pages_from: "Open Library"
+    asked_hardcover: false
+    asked_open_library: true
+    look_again: false
+  "the-war-of-the-worlds-e280cbef":
+    title: "The War of the Worlds"
+    source: Open Library
+    edition: "OL9236546M"
+    url: "https://covers.openlibrary.org/b/id/36314-L.jpg?default=false"
+    pages: 206
+    pages_from: "Open Library"
+    asked_hardcover: false
+    asked_open_library: true
+    look_again: false
+  "twenty-thousand-leagues-under-the-sea-445666b6":
+    title: "Twenty Thousand Leagues Under the Sea"
+    source: Open Library
+    edition: "OL59005791M"
+    url: "https://covers.openlibrary.org/b/id/15048790-L.jpg?default=false"
+    pages: 406
+    pages_from: "Open Library"
+    asked_hardcover: false
+    asked_open_library: true
+    look_again: false

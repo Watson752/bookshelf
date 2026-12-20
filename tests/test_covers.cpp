@@ -100,7 +100,7 @@ TEST_CASE("covers: Hardcover by title and author, with the right book and its pa
     CHECK(run.web.asked.empty());
     CHECK(again[0].pages == 280);
     CHECK(again[0].cover.rgb == books[0].cover.rgb);
-    CHECK(run.logged("saved earlier"));
+    CHECK(run.logged("Frankenstein: Hardcover, as before (280 pages"));
 }
 
 TEST_CASE("covers: Hardcover by ISBN first, skipping a picture that is too small") {
@@ -236,4 +236,65 @@ TEST_CASE("covers: a real cover wins over a title page, and an empty page never 
     run.web.replies.erase("/b/id/3-");
     CHECK(run({flatland}, "")[0].cover.rgb[0] == 20);
     CHECK(run.logged("Flatland: Open Library"));
+}
+
+TEST_CASE("covers: the record names the source and edition, and brings the same cover back") {
+    Run run;
+    const std::string search = R"({"docs":[{"title":"Flatland","cover_i":7,"cover_edition_key":"OL7M","edition_count":9}]})";
+    run.web.replies = {{"search.json", {200, search}}, {"/b/id/7-", {200, picture(400, 600, 60)}}};
+    const Entry flatland{"Flatland", "Edwin A. Abbott", Status::read};
+    run({flatland}, "");
+    const std::string record = read(run.folder / "covers.yml");
+    for (const char* line : {"complete: true", "source: Open Library", "edition: \"OL7M\"", "/b/id/7-L.jpg"}) {
+        CHECK(record.find(line) != std::string::npos);
+    }
+    const auto forget_pictures = [&] {
+        for (const auto& file : std::filesystem::directory_iterator(run.folder)) {
+            if (file.path().extension() == ".image") {
+                std::filesystem::remove(file.path());
+            }
+        }
+    };
+
+    // Only the record is left: the same address again, and no new search.
+    forget_pictures();
+    run.web.asked.clear();
+    CHECK(run({flatland}, "")[0].cover.rgb[0] == 60);
+    CHECK(run.web.count("search.json") == 0);
+
+    // The cover is gone: stop, and leave the record as it was.
+    forget_pictures();
+    run.web.replies.erase("/b/id/7-");
+    CHECK_THROWS(run({flatland}, ""));
+    CHECK(read(run.folder / "covers.yml") == record);
+
+    // A new ISBN while the site is down could lose the cover too.
+    run.web.replies = {{"openlibrary", {503, ""}}};
+    Entry other = flatland;
+    other.isbn = "9780141439471";
+    CHECK_THROWS(run({other}, ""));
+    CHECK(read(run.folder / "covers.yml") == record);
+}
+
+TEST_CASE("covers: if a site was down for a new book, the record says to look again") {
+    Run run;
+    run.web.replies = {{"openlibrary", {503, ""}}};
+    run({art_of_war()}, "");
+    CHECK(run.logged("The Art of War: drawn"));
+    CHECK(read(run.folder / "covers.yml").find("complete: false") != std::string::npos);
+    run.web.replies = {{"search.json", {200, "{\"docs\":[]}"}}};
+    run({art_of_war()}, "");
+    CHECK(read(run.folder / "covers.yml").find("complete: true") != std::string::npos);
+}
+
+TEST_CASE("covers: a broken record is an error, and pictures of removed books go") {
+    Run run;
+    run.web.replies = {{"search.json", {200, sample("openlibrary-search.json")}}, {"/b/id/", {200, picture(330, 500, 60)}}};
+    run({art_of_war()}, "");
+    run({frankenstein()}, "");
+    for (const auto& file : std::filesystem::directory_iterator(run.folder)) {
+        CHECK(file.path().string().find("art-of-war") == std::string::npos);
+    }
+    save_file("not a record", run.folder / "covers.yml");
+    CHECK_THROWS(run({frankenstein()}, ""));
 }

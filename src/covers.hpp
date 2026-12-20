@@ -13,8 +13,11 @@
 // Hardcover by ISBN, then by title and author, then the same way in Open Library, and
 // otherwise draws one. Pictures under 300 pixels wide don't count.
 //
-// What is found is kept in folder and used again next time. A cover from Open Library is
-// looked up once more when there is a key for Hardcover.
+// folder keeps the pictures, and covers.yml, the record of where each one came from. Next time
+// the same covers are used again. If a picture is missing, it is downloaded from the address in
+// the record, and if that doesn't work, this throws std::runtime_error and leaves the record alone:
+// better an old shelf than one that lost its covers. A cover that isn't from Hardcover is looked
+// up once more when there is a key.
 //
 // token is the key for Hardcover, or empty. If Hardcover doesn't accept it or doesn't answer,
 // the rest of the books go straight to Open Library. log gets one line per book, never the key.

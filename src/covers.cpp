@@ -7,6 +7,7 @@
 #include <cctype>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <ostream>
 #include <sstream>
@@ -145,7 +146,20 @@ T value(const YAML::Node& node, const std::vector<std::string>& path, T otherwis
 struct Picture {
     std::string bytes;  // as downloaded
     Image image;
+    std::string url = {};
+    std::string edition = {};  // which edition of the book it belongs to
 };
+
+// A picture that might be the cover.
+struct Candidate {
+    std::string url;
+    std::string edition;
+};
+
+// No answer, or an answer that only says something is wrong at the other end for now.
+bool is_outage(const Reply& reply) {
+    return reply.status == 0 || reply.status == 408 || reply.status == 429 || reply.status >= 500;
+}
 
 // How much of a picture is white paper, 0 to 1. Some "covers" are really a title page from
 // inside the book, or a page that is almost empty.
@@ -167,16 +181,21 @@ std::optional<Picture> read_picture(std::string bytes) {
 }
 
 // The first picture that looks like a cover. A page comes second best, an empty page not at all.
-std::optional<Picture> first_good_picture(const std::vector<std::string>& urls, const Web& web) {
+// outage is set if one couldn't be downloaded for now.
+std::optional<Picture> first_good_picture(const std::vector<Candidate>& candidates, const Web& web, bool& outage) {
     constexpr float page = 0.8f, empty_page = 0.96f;
     std::optional<Picture> second_best;
-    for (std::size_t i = 0; i < std::min(urls.size(), attempts); ++i) {
-        if (!urls[i].starts_with("https://")) {
+    for (std::size_t i = 0; i < std::min(candidates.size(), attempts); ++i) {
+        const auto& [url, edition] = candidates[i];
+        if (!url.starts_with("https://")) {
             continue;
         }
-        Reply reply = web({urls[i]});
+        Reply reply = web({url});
+        outage = outage || is_outage(reply);
         if (reply.status == 200) {
             if (auto picture = read_picture(std::move(reply.body))) {
+                picture->url = url;
+                picture->edition = edition;
                 const float white = paper(picture->image);
                 if (white < page) {
                     return picture;
@@ -207,22 +226,24 @@ public:
     }
 
     bool working() const { return !token_.empty(); }
+    bool interrupted() const { return interrupted_; }  // failed in a way that may be over soon
 
     Found look_up(const Entry& entry) {
         Found found;
         if (!entry.isbn.empty()) {
             const std::string same = "{_eq:\"" + entry.isbn + "\"}";
             const YAML::Node data = ask("query{editions(where:{" + std::string(entry.isbn.size() == 13 ? "isbn_13:" : "isbn_10:") + same +
-                                        "},order_by:{users_count:desc},limit:5){pages cached_image book{pages cached_image}}}", "");
+                                        "},order_by:{users_count:desc},limit:5){id pages cached_image book{id pages cached_image}}}", "");
             if (const auto editions = find(data, {"editions"})) {
                 // The editions themselves first, then the book they belong to.
-                std::vector<YAML::Node> items(editions->begin(), editions->end());
+                std::vector<YAML::Node> books;
                 for (const YAML::Node& edition : *editions) {
                     if (const auto book = find(edition, {"book"})) {
-                        items.push_back(*book);
+                        books.push_back(*book);
                     }
                 }
-                collect(items, found);
+                collect({editions->begin(), editions->end()}, "edition", found);
+                collect(books, "book", found);
             }
         }
         if (working() && (!found.picture || found.pages == 0)) {
@@ -274,7 +295,7 @@ private:
                 }
             }
         }
-        collect(matches, found);
+        collect(matches, "book", found);
     }
 
     static std::vector<std::string> authors_of(const YAML::Node& book) {
@@ -288,8 +309,8 @@ private:
     }
 
     // Fills in what is still missing from a list of books or editions.
-    void collect(const std::vector<YAML::Node>& items, Found& found) {
-        std::vector<std::string> urls;
+    void collect(const std::vector<YAML::Node>& items, const std::string& kind, Found& found) {
+        std::vector<Candidate> candidates;
         for (const YAML::Node& item : items) {
             if (found.pages == 0) {
                 found.pages = std::max(value(item, {"pages"}, 0), 0);
@@ -297,11 +318,12 @@ private:
             // Skip pictures that say they are too small, without downloading them.
             const std::string url = value<std::string>(item, {"cached_image", "url"}, "");
             if (!url.empty() && value(item, {"cached_image", "width"}, narrowest) >= narrowest) {
-                urls.push_back(url);
+                candidates.push_back({url, kind + " " + std::to_string(value(item, {"id"}, 0))});
             }
         }
         if (!found.picture) {
-            found.picture = first_good_picture(urls, web_);
+            bool outage = false;  // Open Library is next in any case
+            found.picture = first_good_picture(candidates, web_, outage);
         }
     }
 
@@ -313,7 +335,7 @@ private:
         const Request request{"https://api.hardcover.app/v1/graphql",
                               "{\"query\":" + json_text(query) + (variables.empty() ? "" : ",\"variables\":" + variables) + "}", token_};
         Reply reply = web_(request);
-        if (reply.status == 0 || reply.status == 408 || reply.status == 429 || reply.status >= 500) {
+        if (is_outage(reply)) {
             reply = web_(request);  // may be a hiccup, so try once more
         }
         std::string problem;
@@ -335,6 +357,7 @@ private:
         } else {
             problem = "failed with error " + std::to_string(reply.status);
         }
+        interrupted_ = is_outage(reply);
         // Only our own words: the answer could repeat the key.
         log_ << "Hardcover " << problem << ", so using Open Library\n";
         token_.clear();
@@ -342,23 +365,26 @@ private:
     }
 
     std::string token_;
+    bool interrupted_ = false;
     const Web& web_;
     std::ostream& log_;
 };
 
 // ---- Open Library ----
 
-std::optional<Picture> look_in_open_library(const Entry& entry, const Web& web) {
+std::optional<Picture> look_in_open_library(const Entry& entry, const Web& web, bool& outage) {
     if (!entry.isbn.empty()) {
-        if (auto picture = first_good_picture({"https://covers.openlibrary.org/b/isbn/" + entry.isbn + "-L.jpg?default=false"}, web)) {
+        if (auto picture = first_good_picture(
+                {{"https://covers.openlibrary.org/b/isbn/" + entry.isbn + "-L.jpg?default=false", "ISBN " + entry.isbn}}, web, outage)) {
             return picture;
         }
     }
-    std::string url = "https://openlibrary.org/search.json?limit=20&fields=title,author_name,cover_i,edition_count&title=" + url_text(entry.title);
+    std::string url = "https://openlibrary.org/search.json?limit=20&fields=title,author_name,cover_i,cover_edition_key,edition_count&title=" + url_text(entry.title);
     if (!entry.author.empty()) {
         url += "&author=" + url_text(entry.author);
     }
     const Reply reply = web({url});
+    outage = outage || is_outage(reply);
     const auto docs = reply.status == 200 ? find(read_json(reply.body), {"docs"}) : std::nullopt;
     if (!docs || !docs->IsSequence()) {
         return std::nullopt;
@@ -366,33 +392,40 @@ std::optional<Picture> look_in_open_library(const Entry& entry, const Web& web) 
 
     struct Match {
         int cover, editions;
+        std::string edition;
     };
     std::vector<Match> matches;
     for (const YAML::Node& doc : *docs) {
         // No need to check the author: the search already did, and knows other spellings.
         const int cover = value(doc, {"cover_i"}, 0);
         if (cover > 0 && same_title(entry.title, value<std::string>(doc, {"title"}, ""))) {
-            matches.push_back({cover, value(doc, {"edition_count"}, 0)});
+            matches.push_back({cover, value(doc, {"edition_count"}, 0), value<std::string>(doc, {"cover_edition_key"}, "cover " + std::to_string(cover))});
         }
     }
     std::ranges::stable_sort(matches, std::greater{}, &Match::editions);  // the best known first
-    std::vector<std::string> urls;
+    std::vector<Candidate> candidates;
     for (const Match& match : matches) {
-        urls.push_back("https://covers.openlibrary.org/b/id/" + std::to_string(match.cover) + "-L.jpg?default=false");
+        candidates.push_back({"https://covers.openlibrary.org/b/id/" + std::to_string(match.cover) + "-L.jpg?default=false", match.edition});
     }
-    return first_good_picture(urls, web);
+    return first_good_picture(candidates, web, outage);
 }
 
 // ---- Keeping what was found ----
 
-struct Saved {
-    std::string source = {};  // empty if nothing was found
+// What the record says about one book.
+struct Note {
+    std::string title = {};
+    std::string source = {};  // Hardcover, Open Library or drawn
+    std::string edition = {};
+    std::string url = {};  // empty if drawn
     int pages = 0;
     bool asked_hardcover = false;
-    std::optional<Picture> picture = {};
 };
 
-std::filesystem::path path_for(const Entry& entry, const std::filesystem::path& folder) {
+using Notes = std::map<std::string, Note>;
+
+// The name a book goes by in the record and in the folder.
+std::string name_of(const Entry& entry) {
     std::string name;
     for (const std::string& word : words_of(entry.title)) {
         for (const char c : word) {
@@ -403,36 +436,64 @@ std::filesystem::path path_for(const Entry& entry, const std::filesystem::path& 
         name += '-';
     }
     // The rest makes sure that changing the ISBN, for example, finds a new cover.
-    return folder / (name + hexadecimal(hash_text(entry.title + "|" + entry.author + "|" + entry.isbn), 8));
+    return name + hexadecimal(hash_text(entry.title + "|" + entry.author + "|" + entry.isbn), 8);
 }
-
-std::filesystem::path with_ending(std::filesystem::path path, const char* ending) { return path += ending; }
 
 std::string read_file(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
-Saved load(const std::filesystem::path& path) {
-    Saved saved;
-    const YAML::Node notes = read_json(read_file(with_ending(path, ".yml")));
-    saved.source = value<std::string>(notes, {"source"}, "");
-    saved.pages = std::max(value(notes, {"pages"}, 0), 0);
-    saved.asked_hardcover = value(notes, {"asked_hardcover"}, false);
-    if (!saved.source.empty()) {
-        saved.picture = read_picture(read_file(with_ending(path, ".image")));
+Notes load_notes(const std::filesystem::path& path) {
+    Notes notes;
+    if (!std::filesystem::exists(path)) {
+        return notes;
     }
-    return saved;
+    // Starting without the record could replace good covers, so a broken one is an error.
+    const YAML::Node file = read_json(read_file(path));
+    const auto covers = find(file, {"covers"});
+    if (!covers || !covers->IsMap()) {
+        throw std::runtime_error("can't read the record of covers, " + path.filename().string());
+    }
+    for (const auto& item : *covers) {
+        const YAML::Node& node = item.second;
+        notes[item.first.as<std::string>("")] = {.title = value<std::string>(node, {"title"}, ""),
+                                                 .source = value<std::string>(node, {"source"}, ""),
+                                                 .edition = value<std::string>(node, {"edition"}, ""),
+                                                 .url = value<std::string>(node, {"url"}, ""),
+                                                 .pages = std::max(value(node, {"pages"}, 0), 0),
+                                                 .asked_hardcover = value(node, {"asked_hardcover"}, false)};
+    }
+    return notes;
 }
 
-void save(const Saved& saved, const std::filesystem::path& path) {
-    std::filesystem::create_directories(path.parent_path());
-    if (saved.picture) {
-        save_file(saved.picture->bytes, with_ending(path, ".image"));
+void save_notes(const Notes& notes, bool complete, const std::filesystem::path& path) {
+    std::string text = "# Where each cover came from. Written by the program, so there is no need to edit it.\n"
+                       "# complete is false if a site was down, and then the next run looks again.\n";
+    text += std::string("complete: ") + (complete ? "true" : "false") + "\ncovers:\n";
+    for (const auto& [name, note] : notes) {
+        text += "  " + json_text(name) + ":\n    title: " + json_text(note.title) + "\n    source: " + note.source +
+                "\n    edition: " + json_text(note.edition) + "\n    url: " + json_text(note.url) +
+                "\n    pages: " + std::to_string(note.pages) +
+                "\n    asked_hardcover: " + (note.asked_hardcover ? "true" : "false") + "\n";
     }
-    save_file("source: " + (saved.picture ? saved.source : "") + "\npages: " + std::to_string(saved.pages) +
-                  "\nasked_hardcover: " + (saved.asked_hardcover ? "true" : "false") + "\n",
-              with_ending(path, ".yml"));
+    save_file(text, path);
+}
+
+// The cover the record names: from the folder, or else downloaded again from the same address.
+std::optional<Picture> picture_from_before(const Note& note, const std::filesystem::path& file, const Web& web) {
+    if (auto picture = read_picture(read_file(file))) {
+        return picture;
+    }
+    for (int attempt = 0; attempt < 3 && note.url.starts_with("https://"); ++attempt) {
+        Reply reply = web({note.url});
+        if (reply.status == 200) {
+            if (auto picture = read_picture(std::move(reply.body))) {
+                return picture;
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 // Covers are taller than wide. Cuts off what is too much, such as the sides of a square
@@ -466,50 +527,89 @@ Image shape_cover(const Image& image) {
 void add_covers(std::vector<Entry>& entries, const std::filesystem::path& folder, const std::string& token,
                 const Web& web, const Font& font, std::ostream& log) {
     constexpr std::array<std::uint32_t, 7> colours{0x566547, 0x6b3f4f, 0x9a6d24, 0x4a5a63, 0x7c4a2d, 0xa93a2a, 0x2f4858};
+    const std::filesystem::path record = folder / "covers.yml";
+    const Notes before = load_notes(record);
+    Notes after;
+    std::filesystem::create_directories(folder);
     Hardcover hardcover(token, web, log);
     std::size_t drawn = 0;
+    bool complete = true;
 
     for (Entry& entry : entries) {
-        const std::filesystem::path path = path_for(entry, folder);
-        Saved saved = load(path);
-        const bool ask_hardcover = hardcover.working() && !saved.asked_hardcover;
-        const bool from_before = saved.picture && !ask_hardcover;
+        const std::string name = name_of(entry);
+        const std::filesystem::path file = folder / (name + ".image");
+        const auto known = before.find(name);
+        Note note = known != before.end() ? known->second : Note{};
+        note.title = entry.title;
+        std::optional<Picture> picture;
+        bool from_before = false;
 
-        if (ask_hardcover) {
+        if (hardcover.working() && !note.asked_hardcover) {
             Found found = hardcover.look_up(entry);
-            saved.asked_hardcover = hardcover.working();  // not if it failed halfway
+            note.asked_hardcover = hardcover.working();  // not if it failed halfway
             if (found.pages > 0) {
-                saved.pages = found.pages;
+                note.pages = found.pages;
             }
             if (found.picture) {
-                saved.picture = std::move(found.picture);
-                saved.source = "Hardcover";
+                picture = std::move(found.picture);
+                note.source = "Hardcover";
             }
         }
-        if (!saved.picture) {
-            saved.picture = look_in_open_library(entry, web);
-            saved.source = "Open Library";
+        if (!picture && !note.url.empty()) {
+            picture = picture_from_before(note, file, web);
+            from_before = true;
+            if (!picture) {
+                throw std::runtime_error("the cover of \"" + entry.title + "\" worked before, but can't be downloaded now. " +
+                                         "Try again later. If it never comes back, give the book another ISBN");
+            }
         }
-        if (!from_before) {
-            save(saved, path);
+        if (!picture) {
+            bool outage = false;
+            picture = look_in_open_library(entry, web, outage);
+            note.source = "Open Library";
+            if (!picture && outage) {
+                // The book may have had a cover under another ISBN or author. Don't lose that for a bad moment.
+                if (std::ranges::any_of(before, [&](const auto& item) { return item.second.title == entry.title && !item.second.url.empty(); })) {
+                    throw std::runtime_error("Open Library isn't working properly now, and \"" + entry.title + "\" had a cover before. Try again later");
+                }
+                complete = false;
+            }
         }
 
-        const bool counted = entry.pages == 0 && saved.pages > 0;
-        if (counted) {
-            entry.pages = saved.pages;
+        if (picture && !from_before) {
+            note.url = picture->url;
+            note.edition = picture->edition;
         }
-        if (saved.picture) {
-            entry.cover = shape_cover(saved.picture->image);
+        if (picture) {
+            save_file(picture->bytes, file);
+        } else {
+            note.source = "drawn";
+        }
+        const bool counted = entry.pages == 0 && note.pages > 0;
+        if (counted) {
+            entry.pages = note.pages;
+        }
+        if (picture) {
+            entry.cover = shape_cover(picture->image);
         } else {
             // Going round the colours in order keeps neighbours different.
             entry.cover = draw_cover(entry.title, entry.author, font,
                                      {hex(colours[drawn % colours.size()]), static_cast<int>(hash_text(entry.title) % 3)});
             ++drawn;
         }
-        log << "  " << entry.title << ": " << (saved.picture ? saved.source : "drawn") << (from_before ? ", saved earlier" : "");
+        log << "- " << entry.title << ": " << note.source << (from_before ? ", as before" : "");
         if (entry.pages > 0) {
             log << " (" << entry.pages << " pages from " << (counted ? "Hardcover" : "books.yml") << ")";
         }
         log << "\n";
+        after[name] = note;
+    }
+
+    save_notes(after, complete && !hardcover.interrupted(), record);
+    // Pictures of books that have left the shelf aren't needed any more.
+    for (const auto& item : std::filesystem::directory_iterator(folder)) {
+        if (item.path().extension() == ".image" && !after.contains(item.path().stem().string())) {
+            std::filesystem::remove(item.path());
+        }
     }
 }

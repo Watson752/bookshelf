@@ -35,7 +35,7 @@ Each book slides off the shelf, turns to show its cover, and goes back before th
 ## Limits
 
 - 900 px wide. README images show at about 600 to 850 px.
-- Aim for under 3 MB per file. At most 10 books. On the shelf: read, then reading, then want.
+- Aim for under 3 MB per file. At most 10 books, 8 unless asked otherwise. On the shelf: read, then reading, then want.
 - About 15 to 20 frames a second while a book moves. While it rests, use one long frame: the book stays completely still, without the slow drift in the reference.
 - Movement takes about 2 seconds per book at 15 frames a second. If a file is over 3 MB, go in this order: lower the moving quality from 85, but not below 75, where blocks start to show. Then drop to 12 frames a second. Then show fewer books, keeping the ones being read first.
 - When a book comes to rest, redraw everything it passed through, so compression leaves no trail.
@@ -50,8 +50,11 @@ src/scene.*       books, shelf, lights, camera
 src/trace.*       intersections, shading, shadows
 src/animate.*     where each book is at time t
 src/output.*      PNG and animated WebP
-src/library.*     books.yml and covers
+src/library.*     books.yml
+src/covers.*      finding covers, and the record of them
+src/edit.*        changes from the form
 src/main.cpp      command line
+action/           steps of the GitHub Action
 tests/
 ```
 
@@ -63,11 +66,11 @@ tests/
 4. **It turns.** Animated WebP of one book turning, light and dark. Report file size and render time, and compare them with the limits above.
 5. **The shelf.** The seven books from `books.yml`, hard-coded, with simple covers made in code. Add the slide, turn and return. Title, author and status as text beside the book.
 6. **Real books.** Read `books.yml`. Find covers as described above. If one place fails for any reason, try the next. Save covers in `covers/` and download each only once.
-7. **Automatic.** GitHub Action that builds, renders and commits when `books.yml` changes. Skip the render when the input hash hasn't changed. Cache the build. README with a `<picture>` tag for light and dark.
-
-## Still open
-
-- `covers/` is ignored by git for now. Should the action keep it in its cache, or commit it?
+7. **Automatic.** This repo is a reusable GitHub Action (`action.yml`, with its steps in `action/`) plus a demo of seven sample books. My own books live in my profile repo, which uses the action.
+   - It publishes both pictures and `covers.yml`, the record of each cover's source and edition, to a separate branch as one commit that is replaced each time.
+   - It skips the render when the input hash hasn't changed, and caches the build and the covers. `covers/` itself is never committed.
+   - If a cover that worked before can't be downloaded, it stops and the last good shelf stays.
+   - The "Run workflow" form edits `books.yml`, commits it and redraws in the same run. What is typed there is plain text: it only goes through environment variables, never into a shell command.
 
 ## Credits to keep in the README
 

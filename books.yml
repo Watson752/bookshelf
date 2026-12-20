@@ -4,7 +4,7 @@
 #   isbn: "9780141439471"
 # A book's thickness comes from its number of pages. You can also give it yourself:
 #   pages: 280
-# These are placeholders. Replace them with your own books.
+# These seven are only the demo. Your own list goes in your own repo: see README.md.
 
 - title: Frankenstein
   author: Mary Shelley

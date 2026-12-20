@@ -100,6 +100,28 @@ const char* label(Status status) {
     return "";
 }
 
+std::optional<std::string> read_isbn(const std::string& text) {
+    std::string digits;
+    for (const char c : text) {
+        if ((c >= '0' && c <= '9') || c == 'X' || c == 'x') {
+            digits += c == 'x' ? 'X' : c;
+        } else if (c != ' ' && c != '-') {
+            return std::nullopt;
+        }
+    }
+    const std::size_t count = digits.size();
+    const std::size_t x = digits.find('X');
+    if ((count != 10 && count != 13) || (x != std::string::npos && (count == 13 || x != 9))) {
+        return std::nullopt;
+    }
+    int sum = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        const int digit = digits[i] == 'X' ? 10 : digits[i] - '0';
+        sum += digit * (count == 10 ? 10 - static_cast<int>(i) : i % 2 == 0 ? 1 : 3);
+    }
+    return sum % (count == 10 ? 11 : 10) == 0 ? std::optional(digits) : std::nullopt;
+}
+
 std::uint32_t hash_text(const std::string& text) {
     std::uint32_t hash = 2166136261u;  // FNV-1a
     for (const char c : text) {
@@ -156,13 +178,12 @@ std::vector<Entry> load_books(const std::filesystem::path& path, std::size_t mos
         } else if (!status.empty() && status != "want") {
             fail("'" + entry.title + "' has status '" + status + "'. Use reading, read or want.");
         }
-        for (const char c : text("isbn")) {
-            if ((c >= '0' && c <= '9') || c == 'X' || c == 'x') {
-                entry.isbn += c == 'x' ? 'X' : c;
+        if (!text("isbn").empty()) {
+            const std::optional<std::string> isbn = read_isbn(text("isbn"));
+            if (!isbn) {
+                fail("'" + entry.title + "' has an ISBN that isn't valid");
             }
-        }
-        if (!text("isbn").empty() && entry.isbn.size() != 10 && entry.isbn.size() != 13) {
-            fail("'" + entry.title + "' has an ISBN that isn't 10 or 13 digits long");
+            entry.isbn = *isbn;
         }
         if (book["pages"] && !book["pages"].IsNull()) {
             entry.pages = book["pages"].as<int>(0);

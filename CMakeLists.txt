@@ -30,6 +30,7 @@ pkg_check_modules(webpdemux REQUIRED IMPORTED_TARGET libwebpdemux)  # reads anim
 add_library(bookshelf_core STATIC
     src/animate.cpp
     src/covers.cpp
+    src/edit.cpp
     src/library.cpp
     src/output.cpp
     src/scene.cpp
@@ -52,6 +53,7 @@ add_executable(tests
     tests/test_animate.cpp
     tests/test_camera.cpp
     tests/test_covers.cpp
+    tests/test_edit.cpp
     tests/test_library.cpp
     tests/test_math.cpp
     tests/test_output.cpp

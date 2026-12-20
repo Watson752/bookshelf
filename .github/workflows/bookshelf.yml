@@ -1,0 +1,45 @@
+name: Bookshelf
+
+on:
+  push:
+    branches: [main]
+    paths: [books.yml, CMakeLists.txt, "src/**", "fonts/**", "third_party/**", "action/**", action.yml, .github/workflows/bookshelf.yml]
+  workflow_dispatch:
+    inputs:
+      change:
+        description: What to do
+        type: choice
+        options: [add, change status, remove, redraw]
+      title:
+        description: Title
+      author:
+        description: Author
+      status:
+        description: Status, for add and change status
+        type: choice
+        options: [Want to Read, Reading now, Read]
+      isbn:
+        description: ISBN of your edition (optional)
+
+# One at a time, and the rest wait for their turn.
+concurrency:
+  group: bookshelf
+  queue: max
+
+permissions:
+  contents: write
+
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+        with:
+          hardcover-key: ${{ secrets.HARDCOVER_TOKEN }}
+          change: ${{ inputs.change }}
+          title: ${{ inputs.title }}
+          author: ${{ inputs.author }}
+          status: ${{ inputs.status }}
+          isbn: ${{ inputs.isbn }}

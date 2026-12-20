@@ -3,34 +3,81 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "colour.hpp"
 #include "covers.hpp"
+#include "edit.hpp"
 #include "library.hpp"
 #include "output.hpp"
 #include "shelf.hpp"
 #include "web.hpp"
 
+namespace {
+
+std::string from_environment(const char* name) {
+    const char* value = std::getenv(name);
+    return value ? value : "";
+}
+
+// Changes the book list as asked in BOOK_CHANGE, BOOK_TITLE, BOOK_AUTHOR, BOOK_STATUS and
+// BOOK_ISBN, and prints what happened.
+void edit(const std::filesystem::path& list) {
+    std::ifstream file(list, std::ios::binary);
+    if (!file) {
+        throw std::runtime_error("can't open " + list.string());
+    }
+    const std::string text{std::istreambuf_iterator<char>(file), {}};
+    const Edited edited = edit_books(text, {.what = from_environment("BOOK_CHANGE"),
+                                            .title = from_environment("BOOK_TITLE"),
+                                            .author = from_environment("BOOK_AUTHOR"),
+                                            .status = from_environment("BOOK_STATUS"),
+                                            .isbn = from_environment("BOOK_ISBN")});
+    if (edited.text != text) {
+        save_file(edited.text, list);
+    }
+    std::cout << edited.message << '\n';
+}
+
+std::size_t read_count(const std::string& text) {
+    for (std::size_t count = 1; count <= 10; ++count) {
+        if (text == std::to_string(count)) {
+            return count;
+        }
+    }
+    throw std::runtime_error("the most books to show has to be a number from 1 to 10");
+}
+
+}  // namespace
+
+// bookshelf [books.yml [out folder [most books [covers folder]]]]
+// bookshelf edit books.yml
 int main(int argc, char** argv) {
     try {
+        if (argc == 3 && std::string(argv[1]) == "edit") {
+            edit(argv[2]);
+            return 0;
+        }
         constexpr std::size_t limit = 3'000'000;  // bytes per file
         constexpr float resting_quality = 95;
         const std::vector<Theme> themes{
             {.background = hex(0xf4f0e8), .shelf = hex(0xcfc8ba), .ink = hex(0x1d252b), .accent = hex(0xc2402e)},
             {.background = hex(0x1d252b), .shelf = hex(0x4b5962), .ink = hex(0xf4f0e8), .accent = hex(0xd65a43)}};
         const std::vector<std::string> names{"books-light.webp", "books-dark.webp"};
-        constexpr std::size_t most_books = 10;
         const std::filesystem::path list = argc > 1 ? argv[1] : "books.yml";
         const std::filesystem::path folder = argc > 2 ? argv[2] : "out";
+        const std::size_t most_books = argc > 3 ? read_count(argv[3]) : 8;
+        const std::filesystem::path covers = argc > 4 ? std::filesystem::path(argv[4]) : list.parent_path() / "covers";
 
         const Font font(FONT_FILE);
         std::vector<Entry> entries = load_books(list, most_books);
-        const char* token = std::getenv("HARDCOVER_TOKEN");
         std::cout << "Looking for covers\n";
-        add_covers(entries, list.parent_path() / "covers", token ? token : "", fetch, font, std::cout);
+        add_covers(entries, covers, from_environment("HARDCOVER_TOKEN"), fetch, font, std::cout);
 
         using Clock = std::chrono::steady_clock;
         const auto seconds_since = [](auto start) { return std::chrono::duration<double>(Clock::now() - start).count(); };

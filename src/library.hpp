@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,10 @@ void keep_books(std::vector<Entry>& entries, std::size_t most);
 // Reads books.yml: books already read first, then the ones being read, then the wanted ones, and
 // at most `most` of them, chosen as above. Covers are still empty. Throws std::runtime_error saying what is wrong with the file.
 std::vector<Entry> load_books(const std::filesystem::path& path, std::size_t most);
+
+// The digits of an ISBN, without spaces and dashes. Empty if it isn't one: wrong length, or the
+// last digit, which checks the others, doesn't fit.
+std::optional<std::string> read_isbn(const std::string& text);
 
 // A number that looks random but is always the same for the same text.
 std::uint32_t hash_text(const std::string& text);

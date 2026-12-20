@@ -22,7 +22,7 @@ Each book slides off the shelf, turns to show its cover, and goes back before th
 - **Same input, same picture.** Fixed random seeds. Hash the inputs (books, covers, source) and skip rendering when the hash hasn't changed. Never decide by comparing images: a compiler update can change a few pixels.
 - **Covers are found automatically.** Hardcover by ISBN, then by title and author, then the same in Open Library, then a drawn cover. No cover files of my own. Skip pictures under 300 px wide, and prefer a real cover to a title page or an almost empty page. Print which source each cover came from.
 - **The Hardcover key** comes from `HARDCOVER_TOKEN`. If it is missing, expired or failing, carry on with Open Library. Never print or save it. Test with the saved replies in `tests/samples/`, never with the real key.
-- **Thickness** comes from the pages in `books.yml`, or else from Hardcover.
+- **Thickness** comes from the pages in `books.yml`, or else from Hardcover, or else the median in Open Library's search. Only if none of them knows is it made up.
 - **Trace once, colour twice.** From milestone 3, trace books and shadows separately from the background, so each frame is traced once and coloured for both themes.
 
 ## Look

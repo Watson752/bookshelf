@@ -6,6 +6,7 @@
 #include <array>
 #include <cctype>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -372,40 +373,56 @@ private:
 
 // ---- Open Library ----
 
-std::optional<Picture> look_in_open_library(const Entry& entry, const Web& web, bool& outage) {
+struct Work {
+    int cover, editions, pages;  // 0 if there is no cover or no number of pages
+    std::string edition;         // the one the cover belongs to
+};
+
+// What Open Library knows under a title and author.
+struct Search {
+    bool answered = false, outage = false;
+    std::vector<Work> works;  // the best known first
+};
+
+Search search_open_library(const Entry& entry, const Web& web) {
+    std::string url = "https://openlibrary.org/search.json?limit=20&fields=title,author_name,cover_i,cover_edition_key,edition_count,"
+                      "number_of_pages_median&title=" + url_text(entry.title);
+    if (!entry.author.empty()) {
+        url += "&author=" + url_text(entry.author);
+    }
+    const Reply reply = web({url});
+    Search search{.answered = false, .outage = is_outage(reply), .works = {}};
+    const auto docs = reply.status == 200 ? find(read_json(reply.body), {"docs"}) : std::nullopt;
+    if (!docs || !docs->IsSequence()) {
+        return search;
+    }
+    search.answered = true;
+    for (const YAML::Node& doc : *docs) {
+        // No need to check the author: the search already did, and knows other spellings.
+        if (same_title(entry.title, value<std::string>(doc, {"title"}, ""))) {
+            const int cover = value(doc, {"cover_i"}, 0);
+            search.works.push_back({cover, value(doc, {"edition_count"}, 0), value(doc, {"number_of_pages_median"}, 0),
+                                    value<std::string>(doc, {"cover_edition_key"}, "cover " + std::to_string(cover))});
+        }
+    }
+    std::ranges::stable_sort(search.works, std::greater{}, &Work::editions);
+    return search;
+}
+
+// By ISBN, and then among what the search finds.
+std::optional<Picture> look_in_open_library(const Entry& entry, const Web& web, const std::function<const Search&()>& search, bool& outage) {
     if (!entry.isbn.empty()) {
         if (auto picture = first_good_picture(
                 {{"https://covers.openlibrary.org/b/isbn/" + entry.isbn + "-L.jpg?default=false", "ISBN " + entry.isbn}}, web, outage)) {
             return picture;
         }
     }
-    std::string url = "https://openlibrary.org/search.json?limit=20&fields=title,author_name,cover_i,cover_edition_key,edition_count&title=" + url_text(entry.title);
-    if (!entry.author.empty()) {
-        url += "&author=" + url_text(entry.author);
-    }
-    const Reply reply = web({url});
-    outage = outage || is_outage(reply);
-    const auto docs = reply.status == 200 ? find(read_json(reply.body), {"docs"}) : std::nullopt;
-    if (!docs || !docs->IsSequence()) {
-        return std::nullopt;
-    }
-
-    struct Match {
-        int cover, editions;
-        std::string edition;
-    };
-    std::vector<Match> matches;
-    for (const YAML::Node& doc : *docs) {
-        // No need to check the author: the search already did, and knows other spellings.
-        const int cover = value(doc, {"cover_i"}, 0);
-        if (cover > 0 && same_title(entry.title, value<std::string>(doc, {"title"}, ""))) {
-            matches.push_back({cover, value(doc, {"edition_count"}, 0), value<std::string>(doc, {"cover_edition_key"}, "cover " + std::to_string(cover))});
-        }
-    }
-    std::ranges::stable_sort(matches, std::greater{}, &Match::editions);  // the best known first
+    outage = outage || search().outage;
     std::vector<Candidate> candidates;
-    for (const Match& match : matches) {
-        candidates.push_back({"https://covers.openlibrary.org/b/id/" + std::to_string(match.cover) + "-L.jpg?default=false", match.edition});
+    for (const Work& work : search().works) {
+        if (work.cover > 0) {
+            candidates.push_back({"https://covers.openlibrary.org/b/id/" + std::to_string(work.cover) + "-L.jpg?default=false", work.edition});
+        }
     }
     return first_good_picture(candidates, web, outage);
 }
@@ -419,7 +436,9 @@ struct Note {
     std::string edition = {};
     std::string url = {};  // empty if drawn
     int pages = 0;
+    std::string pages_from = {};  // Hardcover or Open Library
     bool asked_hardcover = false;
+    bool asked_open_library = false;  // for the number of pages
 };
 
 using Notes = std::map<std::string, Note>;
@@ -457,12 +476,15 @@ Notes load_notes(const std::filesystem::path& path) {
     }
     for (const auto& item : *covers) {
         const YAML::Node& node = item.second;
+        const int pages = std::max(value(node, {"pages"}, 0), 0);
         notes[item.first.as<std::string>("")] = {.title = value<std::string>(node, {"title"}, ""),
                                                  .source = value<std::string>(node, {"source"}, ""),
                                                  .edition = value<std::string>(node, {"edition"}, ""),
                                                  .url = value<std::string>(node, {"url"}, ""),
-                                                 .pages = std::max(value(node, {"pages"}, 0), 0),
-                                                 .asked_hardcover = value(node, {"asked_hardcover"}, false)};
+                                                 .pages = pages,
+                                                 .pages_from = value<std::string>(node, {"pages_from"}, pages > 0 ? "Hardcover" : ""),
+                                                 .asked_hardcover = value(node, {"asked_hardcover"}, false),
+                                                 .asked_open_library = value(node, {"asked_open_library"}, false)};
     }
     return notes;
 }
@@ -475,7 +497,9 @@ void save_notes(const Notes& notes, bool complete, const std::filesystem::path& 
         text += "  " + json_text(name) + ":\n    title: " + json_text(note.title) + "\n    source: " + note.source +
                 "\n    edition: " + json_text(note.edition) + "\n    url: " + json_text(note.url) +
                 "\n    pages: " + std::to_string(note.pages) +
-                "\n    asked_hardcover: " + (note.asked_hardcover ? "true" : "false") + "\n";
+                "\n    pages_from: " + json_text(note.pages_from) +
+                "\n    asked_hardcover: " + (note.asked_hardcover ? "true" : "false") +
+                "\n    asked_open_library: " + (note.asked_open_library ? "true" : "false") + "\n";
     }
     save_file(text, path);
 }
@@ -543,12 +567,17 @@ void add_covers(std::vector<Entry>& entries, const std::filesystem::path& folder
         note.title = entry.title;
         std::optional<Picture> picture;
         bool from_before = false;
+        std::optional<Search> found_there;  // asked once at most, and only if needed
+        const auto search = [&]() -> const Search& {
+            return found_there ? *found_there : found_there.emplace(search_open_library(entry, web));
+        };
 
         if (hardcover.working() && !note.asked_hardcover) {
             Found found = hardcover.look_up(entry);
             note.asked_hardcover = hardcover.working();  // not if it failed halfway
             if (found.pages > 0) {
                 note.pages = found.pages;
+                note.pages_from = "Hardcover";
             }
             if (found.picture) {
                 picture = std::move(found.picture);
@@ -565,7 +594,7 @@ void add_covers(std::vector<Entry>& entries, const std::filesystem::path& folder
         }
         if (!picture) {
             bool outage = false;
-            picture = look_in_open_library(entry, web, outage);
+            picture = look_in_open_library(entry, web, search, outage);
             note.source = "Open Library";
             if (!picture && outage) {
                 // The book may have had a cover under another ISBN or author. Don't lose that for a bad moment.
@@ -585,6 +614,15 @@ void add_covers(std::vector<Entry>& entries, const std::filesystem::path& folder
         } else {
             note.source = "drawn";
         }
+        if (entry.pages == 0 && note.pages == 0 && !note.asked_open_library) {
+            note.asked_open_library = search().answered;
+            complete = complete && !search().outage;
+            const auto counted_work = std::ranges::find_if(search().works, [](const Work& work) { return work.pages > 0; });
+            if (counted_work != search().works.end()) {
+                note.pages = counted_work->pages;
+                note.pages_from = "Open Library";
+            }
+        }
         const bool counted = entry.pages == 0 && note.pages > 0;
         if (counted) {
             entry.pages = note.pages;
@@ -599,7 +637,7 @@ void add_covers(std::vector<Entry>& entries, const std::filesystem::path& folder
         }
         log << "- " << entry.title << ": " << note.source << (from_before ? ", as before" : "");
         if (entry.pages > 0) {
-            log << " (" << entry.pages << " pages from " << (counted ? "Hardcover" : "books.yml") << ")";
+            log << " (" << entry.pages << " pages from " << (counted ? note.pages_from : "books.yml") << ")";
         }
         log << "\n";
         after[name] = note;

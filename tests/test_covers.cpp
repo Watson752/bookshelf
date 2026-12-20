@@ -298,3 +298,49 @@ TEST_CASE("covers: a broken record is an error, and pictures of removed books go
     save_file("not a record", run.folder / "covers.yml");
     CHECK_THROWS(run({frankenstein()}, ""));
 }
+
+TEST_CASE("covers: Open Library's number of pages is used if nobody else has one") {
+    Run run;
+    const std::string search = R"({"docs":[{"title":"Flatland","cover_i":8,"edition_count":2,"number_of_pages_median":352},
+        {"title":"Flatland","cover_i":7,"edition_count":9},{"title":"Flatland","edition_count":5,"number_of_pages_median":95},
+        {"title":"Something else","edition_count":99,"number_of_pages_median":1}]})";
+    run.web.replies = {{"search.json", {200, search}}, {"/b/id/7-", {200, picture(400, 600, 60)}}};
+    Entry flatland{"Flatland", "Edwin A. Abbott", Status::read};
+    CHECK(run({flatland}, "")[0].pages == 95);  // the best known one that has a number
+    CHECK(run.logged("95 pages from Open Library"));
+    CHECK(run.web.count("search.json") == 1);
+    CHECK(run({flatland}, "")[0].pages == 95);
+    CHECK(run.web.count("search.json") == 1);  // remembered
+
+    flatland.pages = 120;
+    CHECK(run({flatland}, "")[0].pages == 120);
+    flatland.pages = 0;
+
+    // Hardcover wins once there is a key.
+    run.web.replies["search("] = {200, R"({"data":{"search":{"ids":[1]}}})"};
+    run.web.replies["books(where"] = {200, R"({"data":{"books":[{"id":1,"title":"Flatland","pages":103,"cached_contributors":[{"author":{"name":"Edwin Abbott"}}]}]}})"};
+    CHECK(run({flatland})[0].pages == 103);
+    CHECK(run.logged("103 pages from Hardcover"));
+}
+
+TEST_CASE("covers: a record without page counts gets them, and a failed search is tried again") {
+    Run run;
+    run.web.replies = {{"search.json", {503, ""}}, {"/b/isbn/", {200, picture(400, 600, 60)}}};
+    Entry entry = art_of_war();
+    entry.isbn = "9780141439471";
+    CHECK(run({entry}, "")[0].pages == 0);
+    CHECK(read(run.folder / "covers.yml").find("complete: false") != std::string::npos);
+    run.web.replies["search.json"] = {200, R"({"docs":[{"title":"The Art of War","edition_count":3,"number_of_pages_median":92}]})"};
+    const auto books = run({entry}, "");
+    CHECK(books[0].pages == 92);
+    CHECK(books[0].cover.rgb[0] == 60);
+    CHECK(run.logged("Open Library, as before (92 pages"));
+
+    // Nobody knows: asked once, then left at that.
+    run.web.replies["search.json"] = {200, R"({"docs":[]})"};
+    entry.title = "Unknown";
+    run({entry}, "");
+    run.web.asked.clear();
+    CHECK(run({entry}, "")[0].pages == 0);
+    CHECK(run.web.asked.empty());
+}

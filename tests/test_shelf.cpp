@@ -120,3 +120,30 @@ TEST_CASE("fit: quality first, then frame rate, then fewer books") {
 
     CHECK_THROWS(fit(10, 100, size_of));
 }
+
+TEST_CASE("shelf: longer books are thicker, and no spine gets too thin for its title") {
+    const Font font(FONT_FILE);
+    const auto widths = [&](std::vector<int> pages) {
+        std::vector<Entry> entries;
+        for (const int count : pages) {
+            entries.push_back({"Book", "Someone", Status::read, Image(82, 100)});
+            entries.back().pages = count;
+        }
+        std::vector<float> all;
+        for (const Book& book : arrange(entries, font).scene.books) {
+            all.push_back(book.size.x);
+        }
+        return all;
+    };
+    const auto few = widths({50, 100, 300, 600, 1500});
+    const std::vector<float> expected{0.13f, 0.13f, 0.19f, 0.28f, 0.4f};
+    for (std::size_t i = 0; i < few.size(); ++i) {
+        CHECK(few[i] == doctest::Approx(expected[i]));
+    }
+    // Too many to fit: the thick ones give way.
+    const auto many = widths({50, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200});
+    CHECK(many[0] == doctest::Approx(0.13f));
+    CHECK(std::ranges::is_sorted(many));
+    CHECK(many[11] > 1.6f * many[0]);
+    CHECK(many[11] < 0.39f);
+}

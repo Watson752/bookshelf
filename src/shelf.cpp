@@ -18,13 +18,14 @@ float vary(const std::string& text, float low, float high) {
     return std::lerp(low, high, static_cast<float>(hash_text(text) % 1000) / 999);
 }
 
-// How thick a book is, for a height of 1. Real books of 100 and 1000 pages differ far more than
-// this, but a very thin spine has no room for its title.
+constexpr float thinnest = 0.13f, thickest = 0.4f;  // a thinner spine has no room for its title
+
+// How thick a book is, for a height of 1.
 float thickness_of(const Entry& entry) {
     if (entry.pages == 0) {
-        return vary(entry.title, 0.2f, 0.28f);
+        return vary(entry.title, 0.16f, 0.22f);  // as if it had 200 to 400 pages
     }
-    return std::clamp(0.15f + 0.00022f * static_cast<float>(entry.pages), 0.17f, 0.36f);
+    return std::clamp(0.1f + 0.0003f * static_cast<float>(entry.pages), thinnest, thickest);
 }
 
 // Distances are in heights of the tallest book. The shelf's top is at y = 0.
@@ -76,17 +77,19 @@ Shelf arrange(const std::vector<Entry>& entries, const Font& font) {
     constexpr float left = -1.76f, right = 0.62f, gap = 0.012f;
     constexpr Vec3 stage{0.89f, 1.16f, 3.07f};  // near enough to look half as big again
 
-    // If they don't all fit, make every book thinner by the same share.
-    float all = 0;
+    // If they don't all fit, every book gives up the same share of what it has above the thinnest,
+    // so that the order stays right and thin spines stay readable.
+    float above = 0;
     for (const Entry& entry : entries) {
-        all += thickness_of(entry);
+        above += thickness_of(entry) - thinnest;
     }
-    const float squeeze = std::min(1.0f, (right - left - gap * static_cast<float>(entries.size())) / all);
+    const float room = right - left - (gap + thinnest) * static_cast<float>(entries.size());
+    const float squeeze = std::min(1.0f, room / std::max(above, 0.001f));
 
     Shelf shelf{empty_shelf(), {}};
     float x = left;
     for (const Entry& entry : entries) {
-        const float thickness = squeeze * thickness_of(entry);
+        const float thickness = thinnest + squeeze * (thickness_of(entry) - thinnest);
         Book book = make_book(entry.cover, entry.title, entry.author, font, vary(entry.title + " height", 0.86f, 1.0f), thickness);
         book.base.x = x + thickness / 2;
         x += thickness + gap;

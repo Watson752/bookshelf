@@ -88,7 +88,7 @@ jobs:
 
 ### Optional: a Hardcover key
 
-Without a key, covers come from Open Library. With a key for [Hardcover](https://hardcover.app), the action looks there first, and also gets page counts, which set how thick each book is. Make a key in your Hardcover account settings, then save it in your repo under **Settings > Secrets and variables > Actions** as `HARDCOVER_TOKEN`. Run the workflow once with **redraw**. If the key expires, the shelf carries on with Open Library.
+Without a key, covers come from Open Library. With a key for [Hardcover](https://hardcover.app), the action looks there first, and also gets the page counts from there, which set how thick each book is. Make a key in your Hardcover account settings, then save it in your repo under **Settings > Secrets and variables > Actions** as `HARDCOVER_TOKEN`. Run the workflow once with **redraw**. If the key expires, the shelf carries on with Open Library.
 
 ## Change your shelf without editing files
 
@@ -113,7 +113,7 @@ For each book in `books.yml`:
 | `author` | Shown beside the cover, and helps to find the right one |
 | `status` | `read`, `reading` or `want`. Without it, `want` |
 | `isbn` | Use this if the cover is wrong. Put it in quotes: `"9780141439471"` |
-| `pages` | Sets the thickness, if you don't want the number from Hardcover |
+| `pages` | Sets how thick the book is. Without it, the number comes from Hardcover or Open Library |
 | `note` | One short line of your own, shown under the author |
 
 For the action, under `with:`:

@@ -1,6 +1,5 @@
 #include "animate.hpp"
 
-#include <cmath>
 #include <numbers>
 
 #include "colour.hpp"
@@ -8,15 +7,11 @@
 Pose pose_at(const Path& path, float t) {
     constexpr float open = -74 * std::numbers::pi_v<float> / 180;
     constexpr float clear = 0.92f;  // far enough forward to pass in front of the others
-    constexpr float rest = 0.12f;   // a little in front of the row's middle, when showing
+    constexpr float lift = 0.3f;    // and high enough to stay in the picture
 
     const float forward = smoothstep(0, 0.4f, t), across = smoothstep(0.31f, 1, t);
-    const float x = std::lerp(path.home, path.stage, across);
-    // Once past the end of the row, come back over the shelf to stand on it.
-    const float settle = smoothstep(std::lerp(path.row_end, path.stage, 0.35f), path.stage, x);
-    const float z = std::lerp(clear * forward, rest, settle);
-    const float lift = 0.26f * smoothstep(0, 0.4f, t) * (1 - settle);
-    return {{x, lift, z}, open * smoothstep(0.35f, 1, t), smoothstep(0.75f, 1, t)};
+    const Vec3 out{path.home, lift * forward, clear * forward};
+    return {mix(out, path.stage, across), open * smoothstep(0.35f, 1, t), smoothstep(0.75f, 1, t)};
 }
 
 std::vector<Step> timeline(int books, int frames_per_second) {

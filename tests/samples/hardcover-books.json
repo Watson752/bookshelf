@@ -1,0 +1,5 @@
+{"data":{"books":[
+{"id":328491,"title":"Frankenstein; or, The Modern Prometheus","pages":280,"cached_image":{"id":11,"url":"https:\/\/assets.hardcover.app\/edition\/1\/frankenstein.jpg","color":"#222222","width":400,"height":600},"cached_contributors":[{"author":{"name":"Mary Shelley","slug":"mary-shelley"},"contribution":null}]},
+{"id":900001,"title":"Frankenstein","pages":48,"cached_image":{"id":12,"url":"https://assets.hardcover.app/edition/2/comic.jpg","color":"#222222","width":500,"height":700},"cached_contributors":[{"author":{"name":"Someone Else \ud83d\udcda"},"contribution":"Illustrator"}]},
+{"id":900002,"title":"Frankenstein in Baghdad","pages":300,"cached_image":{},"cached_contributors":[]}
+]}}

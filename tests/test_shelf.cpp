@@ -12,6 +12,7 @@ std::vector<Entry> deep_books(int count) {
     std::vector<Entry> entries;
     for (int i = 0; i < count; ++i) {
         entries.push_back({"Book " + std::to_string(i), "Someone", Status::read, Image(82, 100)});
+        entries.back().pages = 900;
     }
     return entries;
 }
@@ -63,7 +64,30 @@ TEST_CASE("shelf: books never pass through each other, and stay in the picture")
                 }
             }
         }
+        // In the picture too, the shown book is clear of every book on the shelf, and 1.5 times as big.
+        float row_right = 0, shown_left = 900;
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            Book book = shelf.scene.books[i];
+            const auto height = [&] { return project(view, book.base).y - project(view, book.base + Vec3{0, book.size.y, 0}).y; };
+            const float at_home = height();
+            for (const Vec3 corner : footprint(book)) {
+                for (const float up : {0.0f, book.size.y}) {
+                    row_right = std::max(row_right, project(view, corner + Vec3{0, up, 0}).x);
+                }
+            }
+            book.base = shelf.paths[i].stage;
+            book.rotation = rotation_y(pose_at(shelf.paths[i], 1).turn);
+            CHECK(height() / at_home == doctest::Approx(1.5f).epsilon(0.04));
+            for (const Vec3 corner : footprint(book)) {
+                for (const float up : {0.0f, book.size.y}) {
+                    shown_left = std::min(shown_left, project(view, corner + Vec3{0, up, 0}).x);
+                }
+            }
+        }
         CAPTURE(count);
+        CAPTURE(row_right);
+        CAPTURE(shown_left);
+        CHECK(row_right < shown_left);
         CHECK(bumps == 0);
         CHECK(outside == 0);
     }

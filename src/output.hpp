@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,9 @@ private:
 
 // Throws std::runtime_error if the file can't be written.
 void save_png(const Image& image, const std::filesystem::path& path);
+
+// Reads a JPEG, PNG or WebP picture. Empty if it is broken, too big or something else.
+std::optional<Image> decode_image(const std::string& bytes);
 
 struct Frame {
     const Image* image;

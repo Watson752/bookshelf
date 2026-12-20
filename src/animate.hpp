@@ -4,12 +4,11 @@
 
 #include "math.hpp"
 
-// Where a book goes while it is shown: straight forward out of the row, across in front of
-// the others while turning, and down onto the empty end of the shelf. Distances are in book heights.
+// Where a book goes while it is shown: straight forward out of the row, then across in front
+// of the others and towards the camera while turning. Distances are in book heights.
 struct Path {
-    float home;     // x of the book's place in the row
-    float row_end;  // x where the row stops. From there on the book may move back over the shelf
-    float stage;    // x where it shows its cover
+    float home;  // x of the book's place in the row
+    Vec3 stage;  // where its base is while it shows its cover
 };
 
 struct Pose {

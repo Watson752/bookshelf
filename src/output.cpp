@@ -1,5 +1,6 @@
 #include "output.hpp"
 
+#include <webp/decode.h>
 #include <webp/encode.h>
 #include <webp/mux.h>
 
@@ -8,6 +9,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <future>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -16,6 +18,7 @@
 #include <utility>
 
 #include "colour.hpp"
+#include "stb_image.h"
 #include "stb_image_write.h"
 
 Vec3 Image::get(int x, int y) const {
@@ -35,6 +38,32 @@ void save_png(const Image& image, const std::filesystem::path& path) {
     if (!stbi_write_png(path.string().c_str(), image.width, image.height, 3, image.rgb.data(), bytes_per_row)) {
         throw std::runtime_error("can't write " + path.string());
     }
+}
+
+std::optional<Image> decode_image(const std::string& bytes) {
+    constexpr int biggest = 8000;  // pixels each way
+    const auto* data = reinterpret_cast<const std::uint8_t*>(bytes.data());
+    const auto copy = [](const std::uint8_t* pixels, int width, int height) {
+        Image image(width, height);
+        std::copy_n(pixels, image.rgb.size(), image.rgb.begin());
+        return image;
+    };
+    int width = 0, height = 0, channels = 0;
+    if (WebPGetInfo(data, bytes.size(), &width, &height)) {
+        if (width > biggest || height > biggest) {
+            return std::nullopt;
+        }
+        const std::unique_ptr<std::uint8_t, decltype(&WebPFree)> pixels(
+            WebPDecodeRGB(data, bytes.size(), &width, &height), &WebPFree);
+        return pixels ? std::optional(copy(pixels.get(), width, height)) : std::nullopt;
+    }
+    const int size = static_cast<int>(std::min<std::size_t>(bytes.size(), std::numeric_limits<int>::max()));
+    if (!stbi_info_from_memory(data, size, &width, &height, &channels) || width > biggest || height > biggest) {
+        return std::nullopt;
+    }
+    const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pixels(
+        stbi_load_from_memory(data, size, &width, &height, &channels, 3), &stbi_image_free);
+    return pixels ? std::optional(copy(pixels.get(), width, height)) : std::nullopt;
 }
 
 namespace {

@@ -1,6 +1,7 @@
 #include "shelf.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <numbers>
 #include <stdexcept>
 #include <utility>
@@ -14,12 +15,16 @@ constexpr float radians(float degrees) { return degrees * std::numbers::pi_v<flo
 
 // A value that looks random but is always the same for the same text.
 float vary(const std::string& text, float low, float high) {
-    std::uint32_t hash = 2166136261u;  // FNV-1a
-    for (const char c : text) {
-        hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
+    return std::lerp(low, high, static_cast<float>(hash_text(text) % 1000) / 999);
+}
+
+// How thick a book is, for a height of 1. Real books of 100 and 1000 pages differ far more than
+// this, but a very thin spine has no room for its title.
+float thickness_of(const Entry& entry) {
+    if (entry.pages == 0) {
+        return vary(entry.title, 0.2f, 0.28f);
     }
-    hash ^= hash >> 15;
-    return low + (high - low) * static_cast<float>(hash % 1000) / 999;
+    return std::clamp(0.15f + 0.00022f * static_cast<float>(entry.pages), 0.17f, 0.36f);
 }
 
 // Distances are in heights of the tallest book. The shelf's top is at y = 0.
@@ -28,10 +33,10 @@ Scene empty_shelf() {
         .camera = {.position = {0, 3.57f, 9.08f}, .target = {0, 0.79f, 0}, .vertical_fov = radians(12.6f)},
         .books = {},
         .shelf = {.centre = {0, -0.02f, 0}, .half_size = {1.87f, 0.02f, 0.44f}, .rotation = {}},
-        .light = {.position = {-3.4f, 5.6f, 6.0f},
-                  .radius = 0.8f,
-                  .strength = 1.1f,
-                  .reach = 8.2f,
+        .light = {.position = {-5.4f, 8.8f, 9.0f},
+                  .radius = 1.25f,
+                  .strength = 0.98f,
+                  .reach = 12.6f,
                   .to_fill = normalize({1, 0.3f, 1}),
                   .fill = 0.15f,
                   .ambient = 0.42f},
@@ -39,34 +44,57 @@ Scene empty_shelf() {
 }
 
 void draw_caption(Image& image, const Entry& entry, const Font& font, const Theme& theme, float shown) {
-    constexpr float left = 50, room = width - 2 * left;
+    constexpr float left = 50, room = 530;  // up to where the book shows its cover
     const auto line = [&](const std::string& text, float baseline, float size, Vec3 colour) {
         const std::string fits = shorten_text(font, text, size, room);
         draw_text(image, font, fits, left + text_width(font, fits, size) / 2, baseline, size,
                   mix(theme.background, colour, shown));
     };
+    const Vec3 soft = mix(theme.background, theme.ink, 0.75f);
     line(label(entry.status), 58, 22, theme.accent);
-    line(entry.title, 98, 46, theme.ink);
-    line(entry.author, 128, 25, mix(theme.background, theme.ink, 0.75f));
+    float baseline = 98;
+    if (text_width(font, entry.title, 46) <= room) {
+        line(entry.title, baseline, 46, theme.ink);
+    } else {
+        // Two smaller lines. Anything past that ends in "…".
+        std::vector<std::string> lines = wrap_text(font, entry.title, 38, room);
+        for (std::size_t i = 2; i < lines.size(); ++i) {
+            lines[1] += " " + lines[i];
+        }
+        baseline = 91;
+        line(lines[0], baseline, 38, theme.ink);
+        if (lines.size() > 1) {
+            line(lines[1], baseline += 32, 38, theme.ink);
+        }
+    }
+    line(entry.author, baseline += 28, 25, soft);
+    line(entry.note, baseline + 22, 20, soft);
 }
 
 }  // namespace
 
 Shelf arrange(const std::vector<Entry>& entries, const Font& font) {
-    constexpr float left = -1.76f, right = 0.85f, gap = 0.012f, stage = 1.38f;
-    const float room = (right - left) / static_cast<float>(std::max<std::size_t>(entries.size(), 1)) - gap;
+    constexpr float left = -1.76f, right = 0.62f, gap = 0.012f;
+    constexpr Vec3 stage{0.89f, 1.16f, 3.07f};  // near enough to look half as big again
+
+    // If they don't all fit, make every book thinner by the same share.
+    float all = 0;
+    for (const Entry& entry : entries) {
+        all += thickness_of(entry);
+    }
+    const float squeeze = std::min(1.0f, (right - left - gap * static_cast<float>(entries.size())) / all);
 
     Shelf shelf{empty_shelf(), {}};
     float x = left;
     for (const Entry& entry : entries) {
-        const float thickness = std::min(vary(entry.title, 0.2f, 0.28f), room);
+        const float thickness = squeeze * thickness_of(entry);
         Book book = make_book(entry.cover, entry.title, font, vary(entry.title + " height", 0.86f, 1.0f), thickness);
         book.base.x = x + thickness / 2;
         x += thickness + gap;
         shelf.scene.books.push_back(std::move(book));
     }
     for (const Book& book : shelf.scene.books) {
-        shelf.paths.push_back({.home = book.base.x, .row_end = x, .stage = stage});
+        shelf.paths.push_back({.home = book.base.x, .stage = stage});
     }
     return shelf;
 }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -15,11 +17,18 @@ struct Entry {
     std::string title;
     std::string author;
     Status status;
-    Image cover;
+    Image cover{1, 1};
+    std::string isbn = {};  // digits only, 10 or 13 of them, or empty
+    std::string note = {};
+    int pages = 0;  // 0 if not known
 };
 
-// The books from books.yml, written out by hand until the program can read that file.
-std::vector<Entry> sample_books(const Font& font);
+// Reads books.yml: books being read first, then read, then wanted, and at most `most` of them.
+// Covers are still empty. Throws std::runtime_error saying what is wrong with the file.
+std::vector<Entry> load_books(const std::filesystem::path& path, std::size_t most);
+
+// A number that looks random but is always the same for the same text.
+std::uint32_t hash_text(const std::string& text);
 
 // What a drawn cover looks like, apart from its words.
 struct Design {

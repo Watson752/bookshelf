@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <iostream>
@@ -7,9 +8,11 @@
 #include <vector>
 
 #include "colour.hpp"
+#include "covers.hpp"
 #include "library.hpp"
 #include "output.hpp"
 #include "shelf.hpp"
+#include "web.hpp"
 
 int main(int argc, char** argv) {
     try {
@@ -19,10 +22,15 @@ int main(int argc, char** argv) {
             {.background = hex(0xf4f0e8), .shelf = hex(0xcfc8ba), .ink = hex(0x1d252b), .accent = hex(0xc2402e)},
             {.background = hex(0x1d252b), .shelf = hex(0x4b5962), .ink = hex(0xf4f0e8), .accent = hex(0xd65a43)}};
         const std::vector<std::string> names{"books-light.webp", "books-dark.webp"};
-        const std::filesystem::path folder = argc > 1 ? argv[1] : "out";
+        constexpr std::size_t most_books = 10;
+        const std::filesystem::path list = argc > 1 ? argv[1] : "books.yml";
+        const std::filesystem::path folder = argc > 2 ? argv[2] : "out";
 
         const Font font(FONT_FILE);
-        std::vector<Entry> entries = sample_books(font);
+        std::vector<Entry> entries = load_books(list, most_books);
+        const char* token = std::getenv("HARDCOVER_TOKEN");
+        std::cout << "Looking for covers\n";
+        add_covers(entries, list.parent_path() / "covers", token ? token : "", fetch, font, std::cout);
 
         using Clock = std::chrono::steady_clock;
         const auto seconds_since = [](auto start) { return std::chrono::duration<double>(Clock::now() - start).count(); };

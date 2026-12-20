@@ -23,19 +23,23 @@ target_include_directories(stb SYSTEM PUBLIC third_party/stb)
 # Everything except main(), so the program and the tests share it.
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
+find_package(CURL REQUIRED)
+find_package(yaml-cpp REQUIRED)
 pkg_check_modules(webp REQUIRED IMPORTED_TARGET libwebp libwebpmux)
 pkg_check_modules(webpdemux REQUIRED IMPORTED_TARGET libwebpdemux)  # reads animations, for the tests
 add_library(bookshelf_core STATIC
     src/animate.cpp
+    src/covers.cpp
     src/library.cpp
     src/output.cpp
     src/scene.cpp
     src/shelf.cpp
     src/text.cpp
-    src/trace.cpp)
+    src/trace.cpp
+    src/web.cpp)
 target_include_directories(bookshelf_core PUBLIC src)
 target_compile_options(bookshelf_core PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(bookshelf_core PUBLIC stb PRIVATE Threads::Threads PkgConfig::webp)
+target_link_libraries(bookshelf_core PUBLIC stb PRIVATE Threads::Threads PkgConfig::webp CURL::libcurl yaml-cpp::yaml-cpp)
 target_compile_definitions(bookshelf_core PUBLIC FONT_FILE="${CMAKE_SOURCE_DIR}/fonts/CrimsonText-SemiBold.ttf")
 
 add_executable(bookshelf src/main.cpp)
@@ -47,6 +51,8 @@ add_executable(tests
     tests/main.cpp
     tests/test_animate.cpp
     tests/test_camera.cpp
+    tests/test_covers.cpp
+    tests/test_library.cpp
     tests/test_math.cpp
     tests/test_output.cpp
     tests/test_shelf.cpp
@@ -54,5 +60,6 @@ add_executable(tests
     tests/test_trace.cpp)
 target_include_directories(tests SYSTEM PRIVATE third_party/doctest)
 target_compile_options(tests PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_definitions(tests PRIVATE SAMPLES="${CMAKE_SOURCE_DIR}/tests/samples")
 target_link_libraries(tests PRIVATE bookshelf_core stb PkgConfig::webpdemux)
 add_test(NAME tests COMMAND tests)

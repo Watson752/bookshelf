@@ -1,0 +1,177 @@
+{
+    "numFound": 73,
+    "start": 0,
+    "numFoundExact": true,
+    "num_found": 73,
+    "documentation_url": "https://openlibrary.org/dev/docs/api/search",
+    "q": "",
+    "offset": null,
+    "docs": [
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)"
+            ],
+            "cover_i": 4849549,
+            "edition_count": 1551,
+            "title": "The Art of War"
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)"
+            ],
+            "cover_i": 15216744,
+            "edition_count": 1,
+            "title": "The Art of War"
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)"
+            ],
+            "cover_i": 13464891,
+            "edition_count": 2,
+            "title": "The Art of War"
+        },
+        {
+            "author_name": [
+                "Sun Tzu II"
+            ],
+            "cover_i": 48687,
+            "edition_count": 5,
+            "title": "The Lost Art of War"
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)"
+            ],
+            "edition_count": 1,
+            "title": "The Art of War"
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)",
+                "Gary Gagliardi"
+            ],
+            "cover_i": 953584,
+            "edition_count": 2,
+            "title": "Amazing secrets of Sun Tzu's The art of war"
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)"
+            ],
+            "cover_i": 12187651,
+            "edition_count": 1,
+            "title": "The essential art of war ="
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)",
+                "老子",
+                "Confucius",
+                "Mencius"
+            ],
+            "cover_i": 8888416,
+            "edition_count": 2,
+            "title": "The Art of War & Other Classics of Eastern Philosophy"
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)"
+            ],
+            "cover_i": 15218403,
+            "edition_count": 3,
+            "title": "The Art of War"
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)"
+            ],
+            "cover_i": 15217304,
+            "edition_count": 1,
+            "title": "The Art of War"
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)"
+            ],
+            "cover_i": 15218113,
+            "edition_count": 1,
+            "title": "The Art of War"
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)"
+            ],
+            "cover_i": 10565691,
+            "edition_count": 1,
+            "title": "The Art of War"
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)"
+            ],
+            "cover_i": 15217319,
+            "edition_count": 1,
+            "title": "The Art of War"
+        },
+        {
+            "author_name": [
+                "Gary Gagliardi",
+                "孙武 (Sun Tzu)"
+            ],
+            "cover_i": 2116460,
+            "edition_count": 2,
+            "title": "Sun Tzu's The art of war plus, the warrior class"
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)"
+            ],
+            "edition_count": 1,
+            "title": "Sun-tzu on the art of war"
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)"
+            ],
+            "edition_count": 1,
+            "title": "Sunzi on the art of war and its general application to business"
+        },
+        {
+            "author_name": [
+                "Gary Gagliardi",
+                "孙武 (Sun Tzu)"
+            ],
+            "cover_i": 12086617,
+            "edition_count": 1,
+            "title": "Sun Tzu's The Art of War for Sales Force Success"
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)",
+                "Shang Yang",
+                "Wilkinson, Robert",
+                "Yuan Shibing",
+                "J. J. L. Duyvendak"
+            ],
+            "edition_count": 1,
+            "title": "Art of War / the Book of Lord Shang"
+        },
+        {
+            "author_name": [
+                "孙武 (Sun Tzu)",
+                "Niccolò Machiavelli"
+            ],
+            "edition_count": 2,
+            "title": "Art of War/ the Prince"
+        },
+        {
+            "author_name": [
+                "Lionel Giles",
+                "孙武 (Sun Tzu)"
+            ],
+            "edition_count": 2,
+            "title": "Sun Tzu the Art of War Large Print"
+        }
+    ]
+}

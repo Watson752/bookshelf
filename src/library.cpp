@@ -1,7 +1,11 @@
 #include "library.hpp"
 
+#include <yaml-cpp/yaml.h>
+
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
+#include <utility>
 
 #include "colour.hpp"
 
@@ -96,17 +100,71 @@ const char* label(Status status) {
     return "";
 }
 
-std::vector<Entry> sample_books(const Font& font) {
-    const auto book = [&](const char* title, const char* author, Status status, std::uint32_t colour, int picture) {
-        return Entry{title, author, status, draw_cover(title, author, font, {hex(colour), picture})};
+std::uint32_t hash_text(const std::string& text) {
+    std::uint32_t hash = 2166136261u;  // FNV-1a
+    for (const char c : text) {
+        hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
+    }
+    return hash ^ (hash >> 15);
+}
+
+std::vector<Entry> load_books(const std::filesystem::path& path, std::size_t most) {
+    const auto fail = [&](const std::string& problem) -> void {
+        throw std::runtime_error(path.filename().string() + ": " + problem);
     };
-    return {
-        book("Frankenstein", "Mary Shelley", Status::reading, 0x566547, 0),
-        book("The Time Machine", "H. G. Wells", Status::read, 0x6b3f4f, 2),
-        book("Flatland", "Edwin A. Abbott", Status::read, 0x9a6d24, 0),
-        book("The Art of War", "Sun Tzu", Status::read, 0x4a5a63, 1),
-        book("Twenty Thousand Leagues Under the Sea", "Jules Verne", Status::want, 0x7c4a2d, 1),
-        book("Meditations", "Marcus Aurelius", Status::want, 0xa93a2a, 0),
-        book("The War of the Worlds", "H. G. Wells", Status::want, 0x2f4858, 2),
-    };
+    YAML::Node file;
+    try {
+        file = YAML::LoadFile(path.string());
+    } catch (const YAML::BadFile&) {
+        fail("can't open the file");
+    } catch (const YAML::Exception& error) {
+        fail("line " + std::to_string(error.mark.line + 1) + ": " + error.msg);
+    }
+    if (!file.IsSequence() || file.size() == 0) {
+        fail("has no books yet");
+    }
+
+    std::vector<Entry> entries;
+    for (const YAML::Node& book : file) {
+        const std::string where = "book " + std::to_string(entries.size() + 1);
+        if (!book.IsMap()) {
+            fail(where + " needs a title");
+        }
+        const auto text = [&](const char* name) {
+            const YAML::Node value = book[name];
+            return value && value.IsScalar() ? value.Scalar() : std::string();
+        };
+        Entry entry{.title = text("title"), .author = text("author"), .status = Status::want, .note = text("note")};
+        if (entry.title.empty()) {
+            fail(where + " needs a title");
+        }
+        const std::string status = text("status");
+        if (status == "reading") {
+            entry.status = Status::reading;
+        } else if (status == "read") {
+            entry.status = Status::read;
+        } else if (!status.empty() && status != "want") {
+            fail("'" + entry.title + "' has status '" + status + "'. Use reading, read or want.");
+        }
+        for (const char c : text("isbn")) {
+            if ((c >= '0' && c <= '9') || c == 'X' || c == 'x') {
+                entry.isbn += c == 'x' ? 'X' : c;
+            }
+        }
+        if (!text("isbn").empty() && entry.isbn.size() != 10 && entry.isbn.size() != 13) {
+            fail("'" + entry.title + "' has an ISBN that isn't 10 or 13 digits long");
+        }
+        if (book["pages"] && !book["pages"].IsNull()) {
+            entry.pages = book["pages"].as<int>(0);
+            if (entry.pages <= 0) {
+                fail("'" + entry.title + "' needs a whole number of pages");
+            }
+        }
+        entries.push_back(std::move(entry));
+    }
+    std::ranges::stable_sort(entries, {}, &Entry::status);
+    if (entries.size() > most) {
+        entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(most), entries.end());
+    }
+    return entries;
 }

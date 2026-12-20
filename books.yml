@@ -2,8 +2,8 @@
 # status: reading, read or want     note: optional, one short line
 # Covers are found by title and author. If one is wrong, add the ISBN of your edition:
 #   isbn: "9780141439471"
-# or point to a picture of your own, as a link or a file in this folder:
-#   cover: my-cover.jpg
+# A book's thickness comes from its number of pages. You can also give it yourself:
+#   pages: 280
 # These are placeholders. Replace them with your own books.
 
 - title: Frankenstein

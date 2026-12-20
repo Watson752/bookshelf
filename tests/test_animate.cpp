@@ -9,13 +9,12 @@
 #include "shelf.hpp"
 
 TEST_CASE("animate: from home to showing the cover") {
-    const Path path{.home = -1.5f, .row_end = 0, .stage = 1.4f};
+    const Path path{.home = -1.5f, .stage = {0.9f, 1.2f, 3}};
     const Pose home = pose_at(path, 0), showing = pose_at(path, 1);
     CHECK(home.base == near(-1.5f, 0, 0));
     CHECK(home.turn == 0);
     CHECK(home.caption == 0);
-    CHECK(showing.base.x == doctest::Approx(1.4f));
-    CHECK(showing.base.y == doctest::Approx(0));  // standing on the shelf again
+    CHECK(showing.base == near(0.9f, 1.2f, 3));
     CHECK(showing.turn < -pi / 3);
     CHECK(showing.caption == 1);
 }

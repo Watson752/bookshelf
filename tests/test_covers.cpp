@@ -1,0 +1,217 @@
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <sstream>
+
+#include "covers.hpp"
+#include "doctest.h"
+
+namespace {
+
+const std::string key = "not-a-real-key-123";
+
+std::string read(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+std::string sample(const std::string& name) { return read(std::filesystem::path(SAMPLES) / name); }
+
+// A picture of one colour, as the bytes of a PNG file.
+std::string picture(int width, int height, std::uint8_t shade) {
+    Image image(width, height);
+    std::ranges::fill(image.rgb, shade);
+    const auto path = std::filesystem::temp_directory_path() / "bookshelf_test_cover.png";
+    save_png(image, path);
+    return read(path);
+}
+
+// Answers with saved replies, and remembers what was asked. Keys are parts of an address or a question.
+struct FakeWeb {
+    std::map<std::string, Reply> replies;
+    std::vector<Request> asked;
+
+    Reply operator()(const Request& request) {
+        asked.push_back(request);
+        // A key may only go to Hardcover itself.
+        if (request.url != "https://api.hardcover.app/v1/graphql") {
+            CHECK(request.token.empty());
+            CHECK(request.url.find(key) == std::string::npos);
+        }
+        CHECK(request.json.find(key) == std::string::npos);
+        for (const auto& [part, reply] : replies) {
+            if ((request.url + request.json).find(part) != std::string::npos) {
+                return reply;
+            }
+        }
+        return {404, ""};
+    }
+    long count(const std::string& part) const {
+        return std::ranges::count_if(asked, [&](const Request& r) { return (r.url + r.json).find(part) != std::string::npos; });
+    }
+};
+
+struct Run {
+    Run() { std::filesystem::remove_all(folder); }
+    ~Run() { std::filesystem::remove_all(folder); }
+
+    std::vector<Entry> operator()(std::vector<Entry> entries, const std::string& token = key) {
+        std::ostringstream out;
+        add_covers(entries, folder, token, std::ref(web), font, out);
+        log = out.str();
+        CHECK(log.find(key) == std::string::npos);
+        if (std::filesystem::exists(folder)) {
+            for (const auto& file : std::filesystem::directory_iterator(folder)) {
+                CHECK(read(file.path()).find(key) == std::string::npos);
+            }
+        }
+        return entries;
+    }
+    bool logged(const std::string& text) const { return log.find(text) != std::string::npos; }
+
+    FakeWeb web;
+    std::string log;
+    Font font{FONT_FILE};
+    std::filesystem::path folder = std::filesystem::temp_directory_path() / "bookshelf_test_covers";
+};
+
+Entry frankenstein() { return {"Frankenstein", "Mary Shelley", Status::reading}; }
+Entry art_of_war() { return {"The Art of War", "Sun Tzu", Status::read}; }
+
+}  // namespace
+
+TEST_CASE("covers: Hardcover by title and author, with the right book and its pages") {
+    Run run;
+    run.web.replies = {{"search(", {200, sample("hardcover-search.json")}},
+                       {"books(where", {200, sample("hardcover-books.json")}},
+                       {"frankenstein.jpg", {200, picture(400, 600, 90)}},
+                       {"comic.jpg", {200, picture(500, 700, 10)}}};
+    const auto books = run({frankenstein()});
+    CHECK(books[0].pages == 280);
+    CHECK(books[0].cover.rgb[0] == 90);
+    CHECK(run.web.count("comic.jpg") == 0);  // same title, but by someone else
+    CHECK(run.logged("Frankenstein: Hardcover (280 pages from Hardcover)"));
+    CHECK(run.web.asked[0].token == key);
+
+    // Next time everything is there already.
+    run.web.asked.clear();
+    const auto again = run({frankenstein()});
+    CHECK(run.web.asked.empty());
+    CHECK(again[0].pages == 280);
+    CHECK(again[0].cover.rgb == books[0].cover.rgb);
+    CHECK(run.logged("saved earlier"));
+}
+
+TEST_CASE("covers: Hardcover by ISBN first, skipping a picture that is too small") {
+    Run run;
+    run.web.replies = {{"editions(where", {200, sample("hardcover-editions.json")}},
+                       {"small.jpg", {200, picture(120, 180, 1)}},
+                       {"large.jpg", {200, picture(600, 900, 77)}}};
+    Entry entry = frankenstein();
+    entry.isbn = "9780141439471";
+    const auto books = run({entry});
+    CHECK(run.web.asked[0].json.find("isbn_13:{_eq:\\\"9780141439471\\\"}") != std::string::npos);
+    CHECK(books[0].cover.rgb[0] == 77);
+    CHECK(books[0].pages == 273);
+    CHECK(run.web.count("small.jpg") == 0);
+    CHECK(run.web.count("search") == 0);  // nothing more to ask
+}
+
+TEST_CASE("covers: an ISBN that Hardcover doesn't know goes on to title and author") {
+    Run run;
+    run.web.replies = {{"editions(where", {200, sample("hardcover-no-editions.json")}},
+                       {"search(", {200, sample("hardcover-search.json")}},
+                       {"books(where", {200, sample("hardcover-books.json")}},
+                       {"frankenstein.jpg", {200, picture(400, 600, 90)}}};
+    Entry entry = frankenstein();
+    entry.isbn = "014143947X";
+    CHECK(run({entry})[0].cover.rgb[0] == 90);
+    CHECK(run.logged("Frankenstein: Hardcover"));
+}
+
+TEST_CASE("covers: pages in books.yml win") {
+    Run run;
+    run.web.replies = {{"search(", {200, sample("hardcover-search.json")}}, {"books(where", {200, sample("hardcover-books.json")}}};
+    Entry entry = frankenstein();
+    entry.pages = 100;
+    CHECK(run({entry})[0].pages == 100);
+    CHECK(run.logged("100 pages from books.yml"));
+}
+
+TEST_CASE("covers: without a key, only Open Library is asked") {
+    Run run;
+    run.web.replies = {{"search.json", {200, sample("openlibrary-search.json")}},
+                       {"/b/id/4849549-", {200, picture(128, 192, 1)}},  // the best known edition, but tiny
+                       {"/b/id/", {200, picture(330, 500, 60)}}};
+    for (const std::string token : {"", "  \n", "Bearer "}) {
+        std::filesystem::remove_all(run.folder);
+        const auto books = run({art_of_war()}, token);
+        CHECK(books[0].cover.rgb[0] == 60);
+        CHECK(run.logged("no key"));
+        CHECK(run.logged("The Art of War: Open Library"));
+    }
+    CHECK(run.web.count("hardcover") == 0);
+
+    // Once there is a key, Hardcover gets its chance, and is only asked once.
+    run.web.replies["search("] = {200, "{\"data\":{\"search\":{\"ids\":[]}}}"};
+    run({art_of_war()});
+    CHECK(run.web.count("hardcover") == 1);
+    CHECK(run.logged("The Art of War: Open Library"));
+    run({art_of_war()});
+    CHECK(run.web.count("hardcover") == 1);
+}
+
+TEST_CASE("covers: when Hardcover fails, Open Library takes over and the run goes on") {
+    struct Failure {
+        Reply reply;
+        std::string message;
+        long asked;  // some are worth a second try
+    };
+    const std::vector<Failure> failures{
+        {{401, sample("hardcover-401.json")}, "didn't accept the key", 1},
+        {{403, "{\"error\":\"insufficient_scope\"}"}, "read:catalog", 1},
+        {{429, sample("hardcover-429.json")}, "too many requests", 2},
+        {{503, "<html>Sorry " + key + "</html>"}, "error 503", 2},
+        {{0, ""}, "didn't answer", 2},
+        {{200, sample("hardcover-errors.json")}, "didn't understand", 1},
+        {{200, "<html>" + key}, "didn't understand", 1},
+        {{200, ""}, "didn't understand", 1},
+    };
+    for (const Failure& failure : failures) {
+        CAPTURE(failure.message);
+        Run run;
+        run.web.replies = {{"api.hardcover.app", failure.reply},
+                           {"search.json", {200, sample("openlibrary-search.json")}},
+                           {"/b/id/", {200, picture(330, 500, 60)}}};
+        Entry second = art_of_war();
+        second.author = "Sunzi";
+        const auto books = run({art_of_war(), second});
+        CHECK(run.logged(failure.message));
+        CHECK(books[0].cover.rgb[0] == 60);
+        CHECK(books[1].cover.rgb[0] == 60);
+        CHECK(run.web.count("hardcover") == failure.asked);  // and not again for the second book
+
+        // It wasn't really asked, so a working key is used next time.
+        run.web.asked.clear();
+        run({art_of_war()});
+        CHECK(run.web.count("hardcover") > 0);
+    }
+}
+
+TEST_CASE("covers: drawn when nothing is found, with a different colour each time") {
+    Run run;
+    run.web.replies = {{"search.json", {200, "broken"}}};
+    const auto books = run({frankenstein(), art_of_war()}, "");
+    CHECK(books[0].cover.width == 480);
+    CHECK(run.logged("Frankenstein: drawn"));
+    CHECK_FALSE(std::equal(books[0].cover.rgb.begin(), books[0].cover.rgb.begin() + 3, books[1].cover.rgb.begin()));
+}
+
+TEST_CASE("covers: odd shapes are cut to fit, and big ones made smaller") {
+    Run run;
+    run.web.replies = {{"search.json", {200, sample("openlibrary-search.json")}}, {"/b/id/", {200, picture(2400, 2400, 60)}}};
+    const Image cover = run({art_of_war()}, "")[0].cover;
+    CHECK(cover.height == 800);
+    CHECK(cover.width == 656);
+}

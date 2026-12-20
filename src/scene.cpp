@@ -46,10 +46,32 @@ Image draw_spine(Vec3 cloth, const std::string& title, const Font& font, float s
             flat.set(x, y, mix(cloth, ink, 0.5f * smoothstep(4, 2, std::abs(from_end - 60))));
         }
     }
+    // One line, or two if that allows clearly bigger letters.
     constexpr float room = length - 190;
-    const float widest = static_cast<float>(across) * 0.52f;
-    const float size = std::clamp(0.99f * widest * room / std::max(text_width(font, title, widest), 1.0f), widest * 0.45f, widest);
-    draw_text(flat, font, shorten_text(font, title, size, room), length / 2.0f, middle + size * 0.23f, size, ink);
+    const float width = static_cast<float>(across);
+    const auto fitting = [&](const std::vector<std::string>& lines, float biggest) {
+        float size = biggest;
+        for (const std::string& line : lines) {
+            size = std::min(size, 0.98f * biggest * room / std::max(text_width(font, line, biggest), 1.0f));
+        }
+        return size;
+    };
+    std::vector<std::string> lines{title};
+    float size = fitting(lines, 0.52f * width);
+    const float worth_it = 1.2f * size;
+    for (std::size_t space = title.find(' '); space != std::string::npos; space = title.find(' ', space + 1)) {
+        const std::vector<std::string> split{title.substr(0, space), title.substr(space + 1)};
+        if (const float bigger = fitting(split, 0.4f * width); bigger > std::max(size, worth_it)) {
+            size = bigger;
+            lines = split;
+        }
+    }
+    size = std::max(size, 0.2f * width);
+    float baseline = middle + size * (lines.size() == 1 ? 0.23f : -0.16f);
+    for (const std::string& line : lines) {
+        draw_text(flat, font, shorten_text(font, line, size, room), length / 2.0f, baseline, size, ink);
+        baseline += 0.8f * size;
+    }
 
     Image spine(across, length);
     for (int y = 0; y < length; ++y) {

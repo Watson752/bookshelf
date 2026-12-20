@@ -66,5 +66,5 @@ Ray camera_ray(const View& view, float x, float y);
 Vec3 project(const View& view, Vec3 point);
 
 // A book standing at the origin. Its depth follows the cover's shape, and its spine
-// takes the colour of the cover's left edge, with the title running up it.
-Book make_book(Image cover, const std::string& title, const Font& font, float height, float thickness);
+// continues the cover's left edge, with the title and author running up it.
+Book make_book(Image cover, const std::string& title, const std::string& author, const Font& font, float height, float thickness);

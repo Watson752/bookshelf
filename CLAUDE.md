@@ -20,7 +20,7 @@ Each book slides off the shelf, turns to show its cover, and goes back before th
 - **Libraries:** `stb_image` and `stb_image_write` (read covers, save PNG), `stb_truetype` (text in the image, in Crimson Text, kept in `fonts/`), `libwebp` with its mux and animation parts (animated output), `yaml-cpp` (book list, and the JSON replies from Hardcover and Open Library), `libcurl` (downloads), `doctest` (tests). Own vector and matrix code.
 - **Output:** animated WebP, one for light mode and one for dark, because a rendered image can't follow the reader's theme by itself.
 - **Same input, same picture.** Fixed random seeds. Hash the inputs (books, covers, source) and skip rendering when the hash hasn't changed. Never decide by comparing images: a compiler update can change a few pixels.
-- **Covers are found automatically.** Hardcover by ISBN, then by title and author, then the same in Open Library, then a drawn cover. No cover files of my own. Skip pictures under 300 px wide. Print which source each cover came from.
+- **Covers are found automatically.** Hardcover by ISBN, then by title and author, then the same in Open Library, then a drawn cover. No cover files of my own. Skip pictures under 300 px wide, and prefer a real cover to a title page or an almost empty page. Print which source each cover came from.
 - **The Hardcover key** comes from `HARDCOVER_TOKEN`. If it is missing, expired or failing, carry on with Open Library. Never print or save it. Test with the saved replies in `tests/samples/`, never with the real key.
 - **Thickness** comes from the pages in `books.yml`, or else from Hardcover.
 - **Trace once, colour twice.** From milestone 3, trace books and shadows separately from the background, so each frame is traced once and coloured for both themes.
@@ -30,7 +30,7 @@ Each book slides off the shelf, turns to show its cover, and goes back before th
 - Light background `#f4f0e8`, dark background `#1d252b`, accent red `#c2402e` (`#d65a43` on dark). These match nagare, which sits above the shelf on my profile.
 - One soft main light from the upper left, a weak fill light, soft shadows on the shelf, a slight shine on covers.
 - Cream page edges, slightly rounded spines, a thin shelf. Calm, not glossy.
-- The spine takes its colour from the cover's left edge.
+- The spine continues the cover: a softened mirror image of its left side, with the title and the author's name. Neither site has pictures of spines.
 
 ## Limits
 

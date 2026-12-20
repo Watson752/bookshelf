@@ -215,3 +215,25 @@ TEST_CASE("covers: odd shapes are cut to fit, and big ones made smaller") {
     CHECK(cover.height == 800);
     CHECK(cover.width == 656);
 }
+
+TEST_CASE("covers: a real cover wins over a title page, and an empty page never counts") {
+    Run run;
+    const std::string search = R"({"docs":[{"title":"Flatland","cover_i":1,"edition_count":9},{"title":"Flatland","cover_i":2,"edition_count":5},{"title":"Flatland","cover_i":3,"edition_count":2}]})";
+    Image page(400, 600);  // white, with a tenth of it printed
+    std::ranges::fill(page.rgb, std::uint8_t{255});
+    std::fill_n(page.rgb.begin(), page.rgb.size() / 10, std::uint8_t{20});
+    const auto path = std::filesystem::temp_directory_path() / "bookshelf_test_page.png";
+    save_png(page, path);
+    run.web.replies = {{"search.json", {200, search}},
+                       {"/b/id/1-", {200, read(path)}},
+                       {"/b/id/2-", {200, picture(400, 600, 255)}},
+                       {"/b/id/3-", {200, picture(400, 600, 60)}}};
+    const Entry flatland{"Flatland", "Edwin A. Abbott", Status::read};
+    CHECK(run({flatland}, "")[0].cover.rgb[0] == 60);
+
+    // With nothing better, the title page will do.
+    std::filesystem::remove_all(run.folder);
+    run.web.replies.erase("/b/id/3-");
+    CHECK(run({flatland}, "")[0].cover.rgb[0] == 20);
+    CHECK(run.logged("Flatland: Open Library"));
+}

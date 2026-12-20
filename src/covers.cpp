@@ -147,6 +147,17 @@ struct Picture {
     Image image;
 };
 
+// How much of a picture is white paper, 0 to 1. Some "covers" are really a title page from
+// inside the book, or a page that is almost empty.
+float paper(const Image& image) {
+    std::size_t white = 0;
+    for (std::size_t i = 0; i < image.rgb.size(); i += 3) {
+        const auto [low, high] = std::minmax({image.rgb[i], image.rgb[i + 1], image.rgb[i + 2]});
+        white += low > 225 && high - low < 16;
+    }
+    return static_cast<float>(white) / static_cast<float>(image.rgb.size() / 3);
+}
+
 std::optional<Picture> read_picture(std::string bytes) {
     std::optional<Image> image = decode_image(bytes);
     if (!image || image->width < narrowest) {
@@ -155,7 +166,10 @@ std::optional<Picture> read_picture(std::string bytes) {
     return Picture{std::move(bytes), std::move(*image)};
 }
 
+// The first picture that looks like a cover. A page comes second best, an empty page not at all.
 std::optional<Picture> first_good_picture(const std::vector<std::string>& urls, const Web& web) {
+    constexpr float page = 0.8f, empty_page = 0.96f;
+    std::optional<Picture> second_best;
     for (std::size_t i = 0; i < std::min(urls.size(), attempts); ++i) {
         if (!urls[i].starts_with("https://")) {
             continue;
@@ -163,11 +177,17 @@ std::optional<Picture> first_good_picture(const std::vector<std::string>& urls, 
         Reply reply = web({urls[i]});
         if (reply.status == 200) {
             if (auto picture = read_picture(std::move(reply.body))) {
-                return picture;
+                const float white = paper(picture->image);
+                if (white < page) {
+                    return picture;
+                }
+                if (white < empty_page && !second_best) {
+                    second_best = std::move(picture);
+                }
             }
         }
     }
-    return std::nullopt;
+    return second_best;
 }
 
 // ---- Hardcover ----
@@ -195,12 +215,14 @@ public:
             const YAML::Node data = ask("query{editions(where:{" + std::string(entry.isbn.size() == 13 ? "isbn_13:" : "isbn_10:") + same +
                                         "},order_by:{users_count:desc},limit:5){pages cached_image book{pages cached_image}}}", "");
             if (const auto editions = find(data, {"editions"})) {
-                collect(*editions, found);
+                // The editions themselves first, then the book they belong to.
+                std::vector<YAML::Node> items(editions->begin(), editions->end());
                 for (const YAML::Node& edition : *editions) {
-                    if (const auto book = find(edition, {"book"}); book && !found.picture) {
-                        take(*book, found);
+                    if (const auto book = find(edition, {"book"})) {
+                        items.push_back(*book);
                     }
                 }
+                collect(items, found);
             }
         }
         if (working() && (!found.picture || found.pages == 0)) {
@@ -243,7 +265,7 @@ private:
         if (!books) {
             return;
         }
-        YAML::Node matches(YAML::NodeType::Sequence);
+        std::vector<YAML::Node> matches;
         for (const int id : ids) {  // the answer comes in any order
             for (const YAML::Node& book : *books) {
                 if (value(book, {"id"}, 0) == id && same_title(entry.title, value<std::string>(book, {"title"}, "")) &&
@@ -266,22 +288,20 @@ private:
     }
 
     // Fills in what is still missing from a list of books or editions.
-    void collect(const YAML::Node& list, Found& found) {
-        if (list.IsSequence()) {
-            for (const YAML::Node& item : list) {
-                take(item, found);
+    void collect(const std::vector<YAML::Node>& items, Found& found) {
+        std::vector<std::string> urls;
+        for (const YAML::Node& item : items) {
+            if (found.pages == 0) {
+                found.pages = std::max(value(item, {"pages"}, 0), 0);
+            }
+            // Skip pictures that say they are too small, without downloading them.
+            const std::string url = value<std::string>(item, {"cached_image", "url"}, "");
+            if (!url.empty() && value(item, {"cached_image", "width"}, narrowest) >= narrowest) {
+                urls.push_back(url);
             }
         }
-    }
-
-    void take(const YAML::Node& item, Found& found) {
-        if (found.pages == 0) {
-            found.pages = std::max(value(item, {"pages"}, 0), 0);
-        }
-        const std::string url = value<std::string>(item, {"cached_image", "url"}, "");
-        // Skip pictures that say they are too small, without downloading them.
-        if (!found.picture && !url.empty() && value(item, {"cached_image", "width"}, narrowest) >= narrowest) {
-            found.picture = first_good_picture({url}, web_);
+        if (!found.picture) {
+            found.picture = first_good_picture(urls, web_);
         }
     }
 

@@ -66,7 +66,7 @@ Book red_book() {
     for (std::size_t i = 0; i < cover.rgb.size(); i += 3) {
         cover.rgb[i] = 255;
     }
-    return make_book(std::move(cover), "Red", Font(FONT_FILE), 1, 0.2f);
+    return make_book(std::move(cover), "Red", "Someone Else", Font(FONT_FILE), 1, 0.2f);
 }
 
 TEST_CASE("book: takes its depth and spine colour from the cover") {
@@ -198,4 +198,17 @@ TEST_CASE("retrace: the same picture as tracing everything again") {
         scene.books[2].rotation = rotation_y(-way);
         CHECK(same(retrace(gap, scene, scene.books[2], 16, 16), trace(scene, 120, 60, 16)));
     }
+}
+
+TEST_CASE("spine: the cover's artwork runs on around it, at the same height") {
+    Image cover(60, 90);  // dark blue above, brown below
+    for (int y = 0; y < 90; ++y) {
+        for (int x = 0; x < 60; ++x) {
+            cover.set(x, y, y < 45 ? Vec3{0, 0, 0.1f} : Vec3{0.1f, 0.05f, 0});
+        }
+    }
+    const Book book = make_book(std::move(cover), "T", "", Font(FONT_FILE), 1, 0.2f);
+    const Vec3 above = book.spine.get(5, 100), below = book.spine.get(5, 900);
+    CHECK(above.z > above.x);
+    CHECK(below.x > below.z);
 }

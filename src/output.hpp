@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <vector>
 
+#include "math.hpp"
+
 // A picture in memory: rows from top to bottom, three bytes (red, green, blue) per pixel.
 struct Image {
     int width;
@@ -17,6 +19,10 @@ struct Image {
     // The first of the three bytes of the pixel at column x, row y.
     std::uint8_t* pixel(int x, int y) { return &rgb[offset(x, y)]; }
     const std::uint8_t* pixel(int x, int y) const { return &rgb[offset(x, y)]; }
+
+    // The same pixel as a linear colour.
+    Vec3 get(int x, int y) const;
+    void set(int x, int y, Vec3 colour);
 
 private:
     std::size_t offset(int x, int y) const {

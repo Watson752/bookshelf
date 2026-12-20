@@ -17,10 +17,11 @@ target_include_directories(stb SYSTEM PUBLIC third_party/stb)
 
 # Everything except main(), so the program and the tests share it.
 find_package(Threads REQUIRED)
-add_library(bookshelf_core STATIC src/library.cpp src/output.cpp src/scene.cpp src/trace.cpp)
+add_library(bookshelf_core STATIC src/library.cpp src/output.cpp src/scene.cpp src/text.cpp src/trace.cpp)
 target_include_directories(bookshelf_core PUBLIC src)
 target_compile_options(bookshelf_core PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(bookshelf_core PRIVATE stb Threads::Threads)
+target_link_libraries(bookshelf_core PUBLIC stb PRIVATE Threads::Threads)
+target_compile_definitions(bookshelf_core PUBLIC FONT_FILE="${CMAKE_SOURCE_DIR}/fonts/CrimsonText-SemiBold.ttf")
 
 add_executable(bookshelf src/main.cpp)
 target_compile_options(bookshelf PRIVATE -Wall -Wextra -Wpedantic)
@@ -32,6 +33,7 @@ add_executable(tests
     tests/test_camera.cpp
     tests/test_math.cpp
     tests/test_output.cpp
+    tests/test_text.cpp
     tests/test_trace.cpp)
 target_include_directories(tests SYSTEM PRIVATE third_party/doctest)
 target_compile_options(tests PRIVATE -Wall -Wextra -Wpedantic)

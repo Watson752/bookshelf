@@ -66,7 +66,7 @@ Book red_book() {
     for (std::size_t i = 0; i < cover.rgb.size(); i += 3) {
         cover.rgb[i] = 255;
     }
-    return make_book(std::move(cover), 1, 0.2f);
+    return make_book(std::move(cover), "Red", Font(FONT_FILE), 1, 0.2f);
 }
 
 TEST_CASE("book: takes its depth and spine colour from the cover") {
@@ -112,12 +112,33 @@ TEST_CASE("colour: sRGB survives a round trip") {
     }
 }
 
+TEST_CASE("shelf: darkest where the book touches it, and lighter once the book lifts") {
+    Scene scene{
+        .camera = {.position = {0, 5, 0.01f}, .target = {0, 0, 0}, .vertical_fov = pi / 8},
+        .book = red_book(),
+        .shelf = {.centre = {0, -0.1f, 0}, .half_size = {2, 0.1f, 1}, .rotation = {}},
+        // Only ambient light, so there is no cast shadow to confuse things.
+        .light = {.position = {0, 5, 0}, .radius = 0.1f, .strength = 0, .reach = 1, .to_fill = {0, 1, 0}, .fill = 0, .ambient = 1},
+    };
+    // Straight down on the shelf. Pixels count out from the book, whose side is at x = 0.1.
+    const auto brightness_at = [&](float x) {
+        const Layers layers = trace(scene, 100, 100, 64);
+        const float half_view = 5 * std::tan(pi / 16);
+        const auto column = static_cast<std::size_t>((x / half_view + 1) * 50);
+        return layers.pixels[50 * 100 + column].shelf_light;
+    };
+    const float touching = brightness_at(0.14f), away = brightness_at(0.8f);
+    CHECK(touching < 0.6f * away);
+    scene.book.base.y = 0.3f;
+    CHECK(brightness_at(0.14f) > 1.2f * touching);
+}
+
 TEST_CASE("render: exact background, a shadow on the shelf, and the same picture twice") {
     const Scene scene{
         .camera = {.position = {0, 1, 5}, .target = {0, 0.4f, 0}, .vertical_fov = pi / 8},
         .book = red_book(),
         .shelf = {.centre = {0, -0.1f, 0}, .half_size = {2, 0.1f, 1}, .rotation = {}},
-        .light = {.position = {-5, 5, 0}, .radius = 0.1f, .strength = 1, .to_fill = {0, 0, 1}, .fill = 0, .ambient = 0.1f},
+        .light = {.position = {-5, 5, 0}, .radius = 0.1f, .strength = 1, .reach = 7, .to_fill = {0, 0, 1}, .fill = 0, .ambient = 0.1f},
     };
     const Layers layers = trace(scene, 60, 30, 16);
 

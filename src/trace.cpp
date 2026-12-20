@@ -98,7 +98,7 @@ struct Shape {
         : half(size.x / 2),
           height(size.y),
           back(-size.z / 2),
-          bulge(size.x * 0.2f),
+          bulge(size.x * 0.12f),
           joint(size.z / 2 - bulge),
           board(size.y * 0.016f),
           inset(size.y * 0.013f),
@@ -125,15 +125,7 @@ Ray into_local(const Ray& ray, const Mat3& rotation, Vec3 origin) {
 float across_cover(const Shape& shape, Vec3 local) { return (shape.joint - local.z) / (shape.joint - shape.back); }
 
 Vec3 read_pixel(const Image& image, int x, int y) {
-    static const std::array<float, 256> table = [] {
-        std::array<float, 256> t{};
-        for (std::size_t i = 0; i < t.size(); ++i) {
-            t[i] = to_linear(static_cast<float>(i) / 255);
-        }
-        return t;
-    }();
-    const std::uint8_t* p = image.pixel(std::clamp(x, 0, image.width - 1), std::clamp(y, 0, image.height - 1));
-    return {table[p[0]], table[p[1]], table[p[2]]};
+    return image.get(std::clamp(x, 0, image.width - 1), std::clamp(y, 0, image.height - 1));
 }
 
 // The image at u, v (0 to 1 from the top left), blended between the four nearest pixels.
@@ -160,16 +152,15 @@ Material material_at(const Book& book, const Shape& shape, const BookHit& hit) {
     const Vec3 p = hit.local;
     switch (hit.surface) {
         case Surface::cover:
-            return {read_image(book.cover, across_cover(shape, p), 1 - p.y / shape.height), 0.10f};
+            return {read_image(book.cover, across_cover(shape, p), 1 - p.y / shape.height), 0.16f};
         case Surface::spine: {
-            // Two thin lines near the ends, like the reference.
-            const float from_end = std::min(p.y, shape.height - p.y) / shape.height;
-            const float line = smoothstep(0.004f, 0.002f, std::abs(from_end - 0.06f));
-            const bool pale = dot(book.cloth, {0.2126f, 0.7152f, 0.0722f}) > 0.4f;
-            return {mix(book.cloth, hex(pale ? 0x1d252b : 0xf4f0e8), 0.5f * line), 0.06f};
+            // Measure around the curve, so the title isn't stretched towards the edges.
+            const float edge = std::asin(shape.half / shape.radius);
+            const float around = std::asin(std::clamp(p.x / shape.radius, -1.0f, 1.0f)) / edge;
+            return {read_image(book.spine, (around + 1) / 2, 1 - p.y / shape.height), 0.10f};
         }
         case Surface::cloth:
-            return {book.cloth, 0.06f};
+            return {book.cloth, 0.10f};
         case Surface::pages: {
             // Sheets lie side by side along the thickness, each a slightly different shade.
             const float sheet = std::floor((p.x / shape.half + 1) * 14);
@@ -222,11 +213,13 @@ Lighting light_at(const Scene& scene, Vec3 point, Vec3 face, Vec3 normal, Vec3 t
     Lighting result{light.fill * diffuse(normal, light.to_fill), 0};
 
     // Aim at a random point on the light. Averaged over many samples, the shadow's edge goes soft.
-    const Vec3 to_light = normalize(light.position + light.radius * on_sphere(random[2], random[3]) - start);
+    const Vec3 path = light.position + light.radius * on_sphere(random[2], random[3]) - start;
+    const Vec3 to_light = normalize(path);
+    const float strength = light.strength * light.reach * light.reach / dot(path, path);
     if (dot(face, to_light) > 0 && !blocked({start, to_light}, scene)) {
-        result.matt += light.strength * diffuse(normal, to_light);
+        result.matt += strength * diffuse(normal, to_light);
         const Vec3 halfway = normalize(to_light + to_eye);
-        result.shine = light.strength * std::pow(diffuse(normal, halfway), 24.0f);
+        result.shine = strength * std::pow(diffuse(normal, halfway), 6.0f);  // low power: a broad, faint sheen
     }
 
     // Ambient light comes mostly from above and gets darker in corners, where something blocks it.
@@ -234,6 +227,38 @@ Lighting light_at(const Scene& scene, Vec3 point, Vec3 face, Vec3 normal, Vec3 t
     const Vec3 sky = normalize(face + 0.999f * on_sphere(random[4], random[5]));
     result.matt += light.ambient * from_above * (blocked({start, sky}, scene) ? 0.3f : 1.0f);
     return result;
+}
+
+// Smooth noise from -1 to 1: random values on a grid, blended in between.
+float noise(float x, float y) {
+    const float left = std::floor(x), top = std::floor(y);
+    const auto corner = [&](float dx, float dy) {
+        const auto column = static_cast<std::uint32_t>(static_cast<std::int32_t>(left + dx));
+        const auto row = static_cast<std::uint32_t>(static_cast<std::int32_t>(top + dy));
+        return static_cast<float>(scramble(scramble(column) + row) >> 16) / 32768 - 1;
+    };
+    const float fx = smoothstep(0, 1, x - left), fy = smoothstep(0, 1, y - top);
+    return std::lerp(std::lerp(corner(0, 0), corner(1, 0), fx), std::lerp(corner(0, 1), corner(1, 1), fx), fy);
+}
+
+// How bright the wood is: faint grain running along the shelf, and a darker front edge.
+float wood(Vec3 p, Vec3 normal) {
+    const bool top = normal.y > 0.5f;
+    const float across = (top ? p.z : p.y) + 0.02f * noise(p.x * 2.5f, 7);  // the lines wander a little
+    const float grain = 0.6f * noise(p.x * 1.5f, across * 45) + 0.4f * noise(p.x * 4, across * 130);
+    return (top ? 1.0f : 0.62f) * (1 + 0.05f * grain);
+}
+
+// Darkens the shelf right around the book's foot. Fades as the book lifts off.
+float contact_shadow(const Book& book, const Shape& shape, Vec3 point) {
+    const Vec3 p = transpose(book.rotation) * (point - book.base);
+    // Distance to the foot: a rectangle up to the joint, plus the curved spine in front of it.
+    const float beside = std::max(std::abs(p.x) - shape.half, 0.0f);
+    const float curve = std::hypot(std::min(std::abs(p.x), shape.half), p.z - shape.centre_z) - shape.radius;
+    const float to_block = std::hypot(beside, std::max({shape.back - p.z, p.z - shape.joint, 0.0f}));
+    const float to_spine = std::hypot(beside, std::max({curve, shape.joint - p.z, 0.0f}));
+    const float away = std::min(to_block, to_spine) + 2 * std::abs(p.y);
+    return 1 - 0.45f * std::exp(-away / 0.07f) - 0.35f * std::exp(-away / 0.015f);
 }
 
 void add_sample(Layer& layer, const Scene& scene, const Shape& shape, const Ray& ray, const Samples& random) {
@@ -256,7 +281,9 @@ void add_sample(Layer& layer, const Scene& scene, const Shape& shape, const Ray&
         layer.book_cover += 1;
     } else if (shelf) {
         const Vec3 point = ray.origin + ray.direction * shelf->distance;
-        layer.shelf_light += light_at(scene, point, shelf->normal, shelf->normal, to_eye, random).matt;
+        const float light = light_at(scene, point, shelf->normal, shelf->normal, to_eye, random).matt;
+        layer.shelf_light += light * wood(point - scene.shelf.centre, shelf->normal) *
+                             (shelf->normal.y > 0.5f ? contact_shadow(scene.book, shape, point) : 1.0f);
         layer.shelf_cover += 1;
     }
 }

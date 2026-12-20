@@ -17,7 +17,7 @@ Each book slides off the shelf, turns to show its cover, and goes back before th
 
 - **Ray tracing on the CPU.** GitHub's runners have no graphics card, so no OpenGL or Vulkan.
 - **C++20, CMake, warnings on** (`-Wall -Wextra -Wpedantic`). Address and undefined-behaviour sanitizers in debug builds.
-- **Libraries:** `stb_image` and `stb_image_write` (read covers, save PNG), `libwebp` with its mux and animation parts (animated output), `yaml-cpp` (book list), `doctest` (tests). Own vector and matrix code.
+- **Libraries:** `stb_image` and `stb_image_write` (read covers, save PNG), `stb_truetype` (text in the image, in Crimson Text, kept in `fonts/`), `libwebp` with its mux and animation parts (animated output), `yaml-cpp` (book list), `doctest` (tests). Own vector and matrix code.
 - **Output:** animated WebP, one for light mode and one for dark, because a rendered image can't follow the reader's theme by itself.
 - **Same input, same picture.** Fixed random seeds. Hash the inputs (books, covers, source) and skip rendering when the hash hasn't changed. Never decide by comparing images: a compiler update can change a few pixels.
 - **Trace once, colour twice.** From milestone 3, trace books and shadows separately from the background, so each frame is traced once and coloured for both themes.
@@ -63,7 +63,6 @@ tests/
 
 ## Still open
 
-- Text: render it in the image with `stb_truetype` and an open font, or leave it to the README?
 - Downloads: libcurl inside the program, or a separate `curl` step in the action?
 
 ## Credits to keep in the README

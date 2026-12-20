@@ -1,7 +1,10 @@
 #pragma once
 
+#include <string>
+
 #include "math.hpp"
 #include "output.hpp"
+#include "text.hpp"
 
 // Colours in a scene are linear red, green, blue from 0 to 1 (see colour.hpp).
 
@@ -24,12 +27,14 @@ struct Book {
     Vec3 size;   // thickness, height, depth
     Vec3 cloth;  // spine and back
     Image cover;
+    Image spine;  // flattened out, seen from the front
 };
 
 struct Light {
     Vec3 position;
     float radius;    // a bigger light gives softer shadows
-    float strength;  // main light
+    float strength;  // main light, at a distance of reach
+    float reach;     // nearer is brighter and further is dimmer, by the square of the distance
     Vec3 to_fill;    // unit vector towards a weak second light, without shadows
     float fill;
     float ambient;   // from all around, less where something is in the way
@@ -47,5 +52,5 @@ struct Scene {
 Ray camera_ray(const Camera& camera, float x, float y, int width, int height);
 
 // A book standing at the origin. Its depth follows the cover's shape, and its spine
-// takes the colour of the cover's left edge.
-Book make_book(Image cover, float height, float thickness);
+// takes the colour of the cover's left edge, with the title running up it.
+Book make_book(Image cover, const std::string& title, const Font& font, float height, float thickness);

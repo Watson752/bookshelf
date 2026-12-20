@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 
@@ -21,6 +22,18 @@ inline std::uint8_t to_byte(float linear) {
     return static_cast<std::uint8_t>(std::lround(to_srgb(std::clamp(linear, 0.0f, 1.0f)) * 255));
 }
 
+// Looked up in a table, because reading covers does this many millions of times.
+inline float byte_to_linear(std::uint8_t byte) {
+    static const std::array<float, 256> table = [] {
+        std::array<float, 256> t{};
+        for (std::size_t i = 0; i < t.size(); ++i) {
+            t[i] = to_linear(static_cast<float>(i) / 255);
+        }
+        return t;
+    }();
+    return table[byte];
+}
+
 // hex(0xf4f0e8) is #f4f0e8, in linear colour.
 inline Vec3 hex(std::uint32_t rgb) {
     const auto channel = [rgb](int shift) { return to_linear(static_cast<float>((rgb >> shift) & 0xff) / 255); };
@@ -28,6 +41,8 @@ inline Vec3 hex(std::uint32_t rgb) {
 }
 
 inline Vec3 mix(Vec3 a, Vec3 b, float t) { return a * (1 - t) + b * t; }
+
+inline float brightness(Vec3 colour) { return dot(colour, {0.2126f, 0.7152f, 0.0722f}); }
 
 // 0 below low, 1 above high, and a smooth ramp in between.
 inline float smoothstep(float low, float high, float x) {

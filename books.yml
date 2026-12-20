@@ -34,3 +34,7 @@
 - title: The War of the Worlds
   author: H. G. Wells
   status: want
+
+- title: "Walden $(id) `id`"
+  author: Henry David Thoreau
+  status: reading

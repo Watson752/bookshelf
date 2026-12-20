@@ -95,7 +95,7 @@ const char* label(Status status) {
     switch (status) {
         case Status::reading: return "Reading now";
         case Status::read: return "Read";
-        case Status::want: return "Want to read";
+        case Status::want: return "Want to Read";
     }
     return "";
 }

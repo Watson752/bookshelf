@@ -37,6 +37,8 @@ float diffuse(Vec3 normal, Vec3 to_light);
 // What one pixel sees, without the colours that depend on the theme.
 struct Layer {
     Vec3 book;              // the books' finished colour, times how much of the pixel they fill
+    float cloth_light = 0;  // light on spines and backs, whose colour comes from the theme
+    float ink_light = 0;    // light on the letters on spines
     float book_cover = 0;   // how much of the pixel books fill, 0 to 1
     float shelf_light = 0;  // light on the shelf, times how much of the pixel it fills
     float shelf_cover = 0;
@@ -53,6 +55,7 @@ struct Layers {
 struct Theme {
     Vec3 background;
     Vec3 shelf;
+    Vec3 cloth;  // spines and backs of books
     Vec3 ink;
     Vec3 accent;
 };

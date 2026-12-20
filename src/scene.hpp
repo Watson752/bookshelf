@@ -26,9 +26,9 @@ struct Book {
     Vec3 base;  // middle of the bottom
     Mat3 rotation;
     Vec3 size;   // thickness, height, depth
-    Vec3 cloth;  // spine and back
+    float tone;  // how light the spine and back are. Their colour comes from the theme
     Image cover;
-    Image spine;  // flattened out, seen from the front
+    Image spine;  // where there is ink, from black to white. Flattened out, seen from the front
 };
 
 struct Light {
@@ -65,6 +65,7 @@ Ray camera_ray(const View& view, float x, float y);
 // The other way round: where a point in the scene appears on the picture, in pixels. z is 0.
 Vec3 project(const View& view, Vec3 point);
 
-// A book standing at the origin. Its depth follows the cover's shape, and its spine
-// continues the cover's left edge, with the title and author running up it.
-Book make_book(Image cover, const std::string& title, const std::string& author, const Font& font, float height, float thickness);
+// A book standing at the origin. Its depth follows the cover's shape, and the title and
+// author run up its spine.
+Book make_book(Image cover, const std::string& title, const std::string& author, const Font& font, float height,
+               float thickness, float tone);

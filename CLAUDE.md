@@ -30,7 +30,7 @@ Each book slides off the shelf, turns to show its cover, and goes back before th
 - Light background `#f4f0e8`, dark background `#1d252b`, accent red `#c2402e` (`#d65a43` on dark). These match nagare, which sits above the shelf on my profile.
 - One soft main light from the upper left, a weak fill light, soft shadows on the shelf, a slight shine on covers.
 - Cream page edges, slightly rounded spines, a thin shelf. Calm, not glossy.
-- The spine continues the cover: a softened mirror image of its left side, with the title and the author's name. Neither site has pictures of spines.
+- Spines have no colour of their own: pale cloth with dark letters in light mode, slate with cream letters in dark mode. Neighbours differ slightly in shade.
 
 ## Limits
 

@@ -32,59 +32,19 @@ Vec3 project(const View& view, Vec3 point) {
 
 namespace {
 
-// A cover made small and then read smoothly, so only its broad shapes and colours are left.
-class SoftArt {
-public:
-    explicit SoftArt(const Image& cover) : small_(std::max(rows * cover.width / cover.height, 1), rows) {
-        // Leave out the very edges, which are often a dark line from scanning.
-        const int margin = cover.width / 100;
-        const int width = cover.width - 2 * margin, height = cover.height - 2 * margin;
-        for (int y = 0; y < small_.height; ++y) {
-            for (int x = 0; x < small_.width; ++x) {
-                const int left = x * width / small_.width, right = std::max((x + 1) * width / small_.width, left + 1);
-                const int top = y * height / small_.height, bottom = std::max((y + 1) * height / small_.height, top + 1);
-                Vec3 sum;
-                for (int row = top; row < bottom; ++row) {
-                    for (int column = left; column < right; ++column) {
-                        sum = sum + cover.get(margin + column, margin + row);
-                    }
-                }
-                small_.set(x, y, sum * (1 / static_cast<float>((right - left) * (bottom - top))));
-            }
-        }
-    }
-
-    // u and v go from 0 to 1, from the top left.
-    Vec3 at(float u, float v) const {
-        const float x = u * static_cast<float>(small_.width) - 0.5f, y = v * static_cast<float>(small_.height) - 0.5f;
-        const float left = std::floor(x), top = std::floor(y);
-        const float fx = x - left, fy = y - top;
-        const auto pixel = [&](float dx, float dy) {
-            return small_.get(std::clamp(static_cast<int>(left + dx), 0, small_.width - 1),
-                              std::clamp(static_cast<int>(top + dy), 0, small_.height - 1));
-        };
-        return mix(mix(pixel(0, 0), pixel(1, 0), fx), mix(pixel(0, 1), pixel(1, 1), fx), fy);
-    }
-
-private:
-    static constexpr int rows = 36;
-    Image small_;
-};
-
 // The whole name if it is short, as in "Sun Tzu", and otherwise the last part of it.
 std::string spine_name(const std::string& author) {
     const std::size_t space = author.rfind(' ');
     return author.size() <= 8 || space == std::string::npos ? author : author.substr(space + 1);
 }
 
-Image draw_spine(const Image& cover, Vec3 cloth, const std::string& title, const std::string& author, const Font& font, float shape) {
+Image draw_spine(const std::string& title, const std::string& author, const Font& font, float shape) {
     // Draw it lying on its side, then stand it up so the words read from bottom to top.
     constexpr int length = 1000;
     const int across = std::max(static_cast<int>(std::lround(length * shape)), 1);
     const float width = static_cast<float>(across), middle = width / 2;
 
-    const bool dark_ink = brightness(cloth) > 0.4f;
-    const Vec3 ink = dark_ink ? hex(0x1d252b) : hex(0xf4f0e8);
+    const Vec3 ink{1, 1, 1};  // only how much of it: the theme decides the colour
 
     struct Words {
         std::string text;
@@ -128,34 +88,11 @@ Image draw_spine(const Image& cover, Vec3 cloth, const std::string& title, const
         baseline += 0.8f * size;
     }
 
-    // The artwork runs on round the spine as a mirror image, so it meets the cover without a
-    // break. It is mixed with the book's main colour to keep it calm and the words readable.
-    const SoftArt art(cover);
-    const float reach = shape * static_cast<float>(cover.height) / static_cast<float>(cover.width);
-    Image flat(length, across);
-    float busy = 0;
+    Image flat(length, across);  // starts out without ink
     for (int y = 0; y < across; ++y) {
-        for (int x = 0; x < length; ++x) {
-            const float from_cover = 1 - (static_cast<float>(y) + 0.5f) / width;
-            Vec3 colour = art.at(from_cover * reach, 1 - (static_cast<float>(x) + 0.5f) / length);
-            busy = std::max(busy, ::length(colour - cloth));
-            const float behind_words = smoothstep(0.5f, 0.2f, std::abs(from_cover - 0.5f));
-            colour = mix(colour, cloth, 0.25f + 0.35f * behind_words);
-            const float light = brightness(colour);
-            if (dark_ink && light < 0.35f) {
-                colour = mix(colour, cloth, 0.8f * smoothstep(0.35f, 0.1f, light));
-            } else if (!dark_ink && light > 0.16f) {
-                colour = colour * (std::lerp(light, 0.16f, 0.8f) / light);
-            }
-            flat.set(x, y, colour);
-        }
-    }
-    if (busy < 0.05f) {  // one plain colour: two thin lines, like a cloth binding
-        for (int y = 0; y < across; ++y) {
-            for (int x = 0; x < length; ++x) {
-                const float from_end = static_cast<float>(std::min(x, length - 1 - x));
-                flat.set(x, y, mix(flat.get(x, y), ink, 0.5f * smoothstep(4, 2, std::abs(from_end - 60))));
-            }
+        for (int x = 0; x < length; ++x) {  // two thin lines, like a cloth binding
+            const float from_end = static_cast<float>(std::min(x, length - 1 - x));
+            flat.set(x, y, 0.5f * smoothstep(4, 2, std::abs(from_end - 60)) * ink);
         }
     }
     for (const Words& w : words) {
@@ -173,22 +110,13 @@ Image draw_spine(const Image& cover, Vec3 cloth, const std::string& title, const
 
 }  // namespace
 
-Book make_book(Image cover, const std::string& title, const std::string& author, const Font& font, float height, float thickness) {
-    // Average the cover's left edge, in linear colour.
-    const int strip = std::max(cover.width / 16, 1);
-    Vec3 sum;
-    for (int y = 0; y < cover.height; ++y) {
-        for (int x = 0; x < strip; ++x) {
-            sum = sum + cover.get(x, y);
-        }
-    }
+Book make_book(Image cover, const std::string& title, const std::string& author, const Font& font, float height,
+               float thickness, float tone) {
     const float depth = height * static_cast<float>(cover.width) / static_cast<float>(cover.height);
-    const Vec3 cloth = sum * (1 / static_cast<float>(strip * cover.height));
-    Image spine = draw_spine(cover, cloth, title, author, font, thickness / height);
     return {.base = {},
             .rotation = {},
             .size = {thickness, height, depth},
-            .cloth = cloth,
+            .tone = tone,
             .cover = std::move(cover),
-            .spine = std::move(spine)};
+            .spine = draw_spine(title, author, font, thickness / height)};
 }

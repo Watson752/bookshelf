@@ -88,7 +88,8 @@ Shelf arrange(const std::vector<Entry>& entries, const Font& font) {
     float x = left;
     for (const Entry& entry : entries) {
         const float thickness = squeeze * thickness_of(entry);
-        Book book = make_book(entry.cover, entry.title, entry.author, font, vary(entry.title + " height", 0.86f, 1.0f), thickness);
+        Book book = make_book(entry.cover, entry.title, entry.author, font, vary(entry.title + " height", 0.86f, 1.0f), thickness,
+                              shelf.scene.books.size() % 2 == 0 ? 1.0f : 0.84f);  // neighbours differ a little
         book.base.x = x + thickness / 2;
         x += thickness + gap;
         shelf.scene.books.push_back(std::move(book));

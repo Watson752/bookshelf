@@ -20,6 +20,8 @@
 
 namespace {
 
+constexpr std::size_t most_allowed = 12;  // books. More would make the spines too thin to read
+
 std::string from_environment(const char* name) {
     const char* value = std::getenv(name);
     return value ? value : "";
@@ -45,12 +47,12 @@ void edit(const std::filesystem::path& list) {
 }
 
 std::size_t read_count(const std::string& text) {
-    for (std::size_t count = 1; count <= 10; ++count) {
+    for (std::size_t count = 1; count <= most_allowed; ++count) {
         if (text == std::to_string(count)) {
             return count;
         }
     }
-    throw std::runtime_error("the most books to show has to be a number from 1 to 10");
+    throw std::runtime_error("the most books to show has to be a number from 1 to " + std::to_string(most_allowed));
 }
 
 }  // namespace
@@ -63,7 +65,7 @@ int main(int argc, char** argv) {
             edit(argv[2]);
             return 0;
         }
-        constexpr std::size_t limit = 3'000'000;  // bytes per file
+        constexpr std::size_t limit = 4'000'000;  // bytes per file
         constexpr float resting_quality = 95;
         const std::vector<Theme> themes{
             {.background = hex(0xf4f0e8), .shelf = hex(0xcfc8ba), .ink = hex(0x1d252b), .accent = hex(0xc2402e)},
@@ -71,11 +73,16 @@ int main(int argc, char** argv) {
         const std::vector<std::string> names{"books-light.webp", "books-dark.webp"};
         const std::filesystem::path list = argc > 1 ? argv[1] : "books.yml";
         const std::filesystem::path folder = argc > 2 ? argv[2] : "out";
-        const std::size_t most_books = argc > 3 ? read_count(argv[3]) : 8;
+        const std::size_t most_books = argc > 3 ? read_count(argv[3]) : most_allowed;
         const std::filesystem::path covers = argc > 4 ? std::filesystem::path(argv[4]) : list.parent_path() / "covers";
 
         const Font font(FONT_FILE);
-        std::vector<Entry> entries = load_books(list, most_books);
+        std::vector<Entry> entries = load_books(list, std::string::npos);
+        if (entries.size() > most_books) {
+            std::cout << "Showing " << most_books << " of the " << entries.size() << " books in the list\n";
+            keep_books(entries, most_books);
+        }
+        const std::size_t wanted_books = entries.size();
         std::cout << "Looking for covers\n";
         add_covers(entries, covers, from_environment("HARDCOVER_TOKEN"), fetch, font, std::cout);
 
@@ -109,6 +116,10 @@ int main(int argc, char** argv) {
         for (std::size_t i = 0; i < themes.size(); ++i) {
             save_file(files[i], folder / names[i]);
             std::cout << (folder / names[i]).string() << ": " << files[i].size() / 1000 << " KB, " << plan.books << " books\n";
+        }
+        if (entries.size() < wanted_books) {
+            std::cerr << "bookshelf: " << wanted_books - entries.size() << " of the " << wanted_books
+                      << " books didn't fit in " << limit / 1'000'000 << " MB, so they were left out\n";
         }
     } catch (const std::exception& error) {
         std::cerr << "bookshelf: " << error.what() << '\n';

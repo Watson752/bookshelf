@@ -65,7 +65,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: Watson752/bookshelf@main
+      - uses: Watson752/bookshelf@v1
         with:
           hardcover-key: ${{ secrets.HARDCOVER_TOKEN }}
           change: ${{ inputs.change }}
@@ -123,7 +123,7 @@ For the action, under `with:`:
 | `books` | `books.yml` | Path to the list |
 | `hardcover-key` | none | Key for Hardcover |
 | `branch` | `bookshelf` | Branch for the pictures. It is overwritten each time, so give it a name of its own |
-| `most-books` | `8` | Most books to show, from 1 to 10. If your list is longer, books you are reading stay first, then read ones, then wanted ones |
+| `most-books` | `12` | Most books to show, from 1 to 12. If your list is longer, books you are reading stay first, then read ones, then wanted ones |
 
 `change`, `title`, `author`, `status` and `isbn` carry what was typed into the form.
 
@@ -134,7 +134,7 @@ It is a small ray tracer in C++20 that runs on the CPU, since GitHub's machines 
 - **Covers** come from Hardcover, by ISBN and then by title and author, then from Open Library in the same way. If neither has one, it draws a simple cover.
 - **Spines** continue the artwork of the cover, because neither site has pictures of spines.
 - **Light and dark** are two files. The books are traced once and coloured twice.
-- **Size** stays under 3 MB a file. Only the parts of the picture that change are stored, and the quality goes down a little if needed.
+- **Size** stays under 4 MB a file. Only the parts of the picture that change are stored. If that isn't enough, the quality goes down a little, then the frame rate. Books are only left out as a last resort, and the run then shows a warning.
 - **The `bookshelf` branch** has one commit, replaced each time, so old pictures don't fill up your repo. Its `covers.yml` records the source and edition of each cover, so your covers stay the same from run to run.
 - **If something goes wrong**, the last good shelf stays. That includes a cover that worked before and can't be downloaded now.
 - **If nothing changed**, the run stops after a few seconds.

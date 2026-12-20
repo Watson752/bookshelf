@@ -4,7 +4,7 @@
 
 [ "$GITHUB_REF_TYPE" = branch ] && [[ "$GITHUB_REF" == refs/heads/* ]] || fail "Run this on a branch, not on a tag or a pull request."
 git rev-parse --git-dir >/dev/null 2>&1 || fail "Put actions/checkout before this action."
-[[ "$MOST_BOOKS" =~ ^([1-9]|10)$ ]] || fail "most-books has to be a number from 1 to 10."
+[[ "$MOST_BOOKS" =~ ^([1-9]|1[0-2])$ ]] || fail "most-books has to be a number from 1 to 12."
 git check-ref-format --branch "$BRANCH" >/dev/null 2>&1 || fail "The output branch doesn't have a valid name."
 # The output branch is overwritten, so it can't be one with real work on it.
 default=$(jq -r '.repository.default_branch // ""' "$GITHUB_EVENT_PATH")

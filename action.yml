@@ -1,4 +1,4 @@
-name: Bookshelf
+name: 3D Bookshelf
 description: Draws the books in books.yml as an animated 3D bookshelf for your profile README
 branding: { icon: book-open, color: red }
 
@@ -13,8 +13,8 @@ inputs:
     description: Branch for the pictures. It only ever holds one commit, which is replaced each time
     default: bookshelf
   most-books:
-    description: Most books to show, from 1 to 10
-    default: "8"
+    description: Most books to show, from 1 to 12
+    default: "12"
   change:
     description: Change the list first (add, change status or remove), or redraw even if nothing changed
     default: ""

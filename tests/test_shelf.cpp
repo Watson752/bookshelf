@@ -42,7 +42,7 @@ bool apart(const Book& a, const Book& b) {
 
 TEST_CASE("shelf: books never pass through each other, and stay in the picture") {
     const Font font(FONT_FILE);
-    for (const int count : {1, 7, 10}) {
+    for (const int count : {1, 7, 12}) {
         const auto entries = deep_books(count);
         const Shelf shelf = arrange(entries, font);
         const View view = make_view(shelf.scene.camera, 900, 450);

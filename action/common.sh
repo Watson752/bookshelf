@@ -6,13 +6,17 @@ work="$RUNNER_TEMP/bookshelf"  # build/, covers/ and out/
 program="$work/build/bookshelf"
 published=refs/bookshelf/published  # the output branch, as it was at the start
 
-# Stops with a message that shows up on the page of the run.
-fail() {
-    local text=$1
+# Shows a message on the page of the run. $1 is error or warning.
+announce() {
+    local text=$2
     text=${text//'%'/'%25'}
     text=${text//$'\r'/'%0D'}
     text=${text//$'\n'/'%0A'}
-    echo "::error title=Bookshelf::$text"
+    echo "::$1 title=Bookshelf::$text"
+}
+
+fail() {
+    announce error "$1"
     exit 1
 }
 
@@ -25,11 +29,11 @@ run_program() {
     echo "::stop-commands::$pause"
     "$program" "$@" 2>"$work/problem" | tee "$output" || status=$?
     echo "::$pause::"
-    if [ "$status" -ne 0 ]; then
-        local problem
-        problem=$(<"$work/problem")
-        fail "${problem#bookshelf: }"
-    fi
+    local problem
+    problem=$(<"$work/problem")
+    problem=${problem#bookshelf: }
+    [ "$status" -eq 0 ] || fail "$problem"
+    [ -z "$problem" ] || announce warning "$problem"
 }
 
 # One number for a set of files: their names and what is in them.

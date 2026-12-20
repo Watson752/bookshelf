@@ -131,7 +131,7 @@ For the action, under `with:`:
 
 It is a small ray tracer in C++20 that runs on the CPU, since GitHub's machines have no graphics card. For every frame it follows rays from a camera to the books and the lamp, which gives the perspective, the soft shadows and the slight shine.
 
-- **Covers** come from Hardcover, by ISBN and then by title and author, then from Open Library in the same way. If neither has one, it draws a simple cover.
+- **Covers** come from Hardcover, by ISBN and then by title and author, then from Open Library in the same way. Pictures at least 300 px wide come first, then smaller ones down to 200 px. If there is nothing that big, it draws a simple cover.
 - **Spines** continue the artwork of the cover, because neither site has pictures of spines.
 - **Light and dark** are two files. The books are traced once and coloured twice.
 - **Size** stays under 4 MB a file. Only the parts of the picture that change are stored. If that isn't enough, the quality goes down a little, then the frame rate. Books are only left out as a last resort, and the run then shows a warning.

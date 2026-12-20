@@ -18,7 +18,8 @@
 
 namespace {
 
-constexpr int narrowest = 300;       // pixels
+constexpr int wide_enough = 300;     // pixels
+constexpr int narrowest = 200;       // if there is nothing better
 constexpr std::size_t attempts = 5;  // pictures to try per book and place
 
 // ---- Text ----
@@ -144,9 +145,14 @@ T value(const YAML::Node& node, const std::vector<std::string>& path, T otherwis
 
 // ---- Pictures ----
 
+// Worst first. Some "covers" are really a title page from inside the book.
+enum class Rank { small_page, page, small_cover, cover };
+
 struct Picture {
     std::string bytes;  // as downloaded
     Image image;
+    Rank rank;
+    std::string source = {};  // Hardcover or Open Library
     std::string url = {};
     std::string edition = {};  // which edition of the book it belongs to
 };
@@ -162,8 +168,7 @@ bool is_outage(const Reply& reply) {
     return reply.status == 0 || reply.status == 408 || reply.status == 429 || reply.status >= 500;
 }
 
-// How much of a picture is white paper, 0 to 1. Some "covers" are really a title page from
-// inside the book, or a page that is almost empty.
+// How much of a picture is white paper, 0 to 1.
 float paper(const Image& image) {
     std::size_t white = 0;
     for (std::size_t i = 0; i < image.rgb.size(); i += 3) {
@@ -173,20 +178,36 @@ float paper(const Image& image) {
     return static_cast<float>(white) / static_cast<float>(image.rgb.size() / 3);
 }
 
+// Empty if it can't be read, is too narrow, or is a page that is almost empty.
 std::optional<Picture> read_picture(std::string bytes) {
+    constexpr float page = 0.8f, empty_page = 0.96f;
     std::optional<Image> image = decode_image(bytes);
     if (!image || image->width < narrowest) {
         return std::nullopt;
     }
-    return Picture{std::move(bytes), std::move(*image)};
+    const float white = paper(*image);
+    if (white >= empty_page) {
+        return std::nullopt;
+    }
+    const bool wide = image->width >= wide_enough;
+    const Rank rank = white >= page ? (wide ? Rank::page : Rank::small_page) : wide ? Rank::cover : Rank::small_cover;
+    return Picture{.bytes = std::move(bytes), .image = std::move(*image), .rank = rank};
 }
 
-// The first picture that looks like a cover. A page comes second best, an empty page not at all.
-// outage is set if one couldn't be downloaded for now.
-std::optional<Picture> first_good_picture(const std::vector<Candidate>& candidates, const Web& web, bool& outage) {
-    constexpr float page = 0.8f, empty_page = 0.96f;
-    std::optional<Picture> second_best;
-    for (std::size_t i = 0; i < std::min(candidates.size(), attempts); ++i) {
+bool good(const std::optional<Picture>& picture) { return picture && picture->rank == Rank::cover; }
+
+// Keeps the better one in best. If they are equally good, that is the one found first, or the
+// widest of small covers.
+void keep_better(std::optional<Picture>& best, std::optional<Picture> other) {
+    if (other && (!best || other->rank > best->rank ||
+                  (other->rank == Rank::small_cover && best->rank == Rank::small_cover && other->image.width > best->image.width))) {
+        best = std::move(other);
+    }
+}
+
+// Tries pictures until best is a good cover. outage is set if one couldn't be downloaded for now.
+void try_pictures(const std::vector<Candidate>& candidates, const std::string& source, const Web& web, std::optional<Picture>& best, bool& outage) {
+    for (std::size_t i = 0; i < std::min(candidates.size(), attempts) && !good(best); ++i) {
         const auto& [url, edition] = candidates[i];
         if (!url.starts_with("https://")) {
             continue;
@@ -197,17 +218,11 @@ std::optional<Picture> first_good_picture(const std::vector<Candidate>& candidat
             if (auto picture = read_picture(std::move(reply.body))) {
                 picture->url = url;
                 picture->edition = edition;
-                const float white = paper(picture->image);
-                if (white < page) {
-                    return picture;
-                }
-                if (white < empty_page && !second_best) {
-                    second_best = std::move(picture);
-                }
+                picture->source = source;
+                keep_better(best, std::move(picture));
             }
         }
     }
-    return second_best;
 }
 
 // ---- Hardcover ----
@@ -247,7 +262,7 @@ public:
                 collect(books, "book", found);
             }
         }
-        if (working() && (!found.picture || found.pages == 0)) {
+        if (working() && (!good(found.picture) || found.pages == 0)) {
             by_title(entry, found);
         }
         return found;
@@ -322,10 +337,8 @@ private:
                 candidates.push_back({url, kind + " " + std::to_string(value(item, {"id"}, 0))});
             }
         }
-        if (!found.picture) {
-            bool outage = false;  // Open Library is next in any case
-            found.picture = first_good_picture(candidates, web_, outage);
-        }
+        bool outage = false;  // Open Library is next in any case
+        try_pictures(candidates, "Hardcover", web_, found.picture, outage);
     }
 
     // The "data" part of the answer. After a failure, gives up on Hardcover for this run.
@@ -409,12 +422,13 @@ Search search_open_library(const Entry& entry, const Web& web) {
     return search;
 }
 
-// By ISBN, and then among what the search finds.
-std::optional<Picture> look_in_open_library(const Entry& entry, const Web& web, const std::function<const Search&()>& search, bool& outage) {
+// By ISBN, and then among what the search finds, until best is a good cover.
+void look_in_open_library(const Entry& entry, const Web& web, const std::function<const Search&()>& search, std::optional<Picture>& best, bool& outage) {
     if (!entry.isbn.empty()) {
-        if (auto picture = first_good_picture(
-                {{"https://covers.openlibrary.org/b/isbn/" + entry.isbn + "-L.jpg?default=false", "ISBN " + entry.isbn}}, web, outage)) {
-            return picture;
+        try_pictures({{"https://covers.openlibrary.org/b/isbn/" + entry.isbn + "-L.jpg?default=false", "ISBN " + entry.isbn}},
+                     "Open Library", web, best, outage);
+        if (good(best)) {
+            return;
         }
     }
     outage = outage || search().outage;
@@ -424,7 +438,7 @@ std::optional<Picture> look_in_open_library(const Entry& entry, const Web& web, 
             candidates.push_back({"https://covers.openlibrary.org/b/id/" + std::to_string(work.cover) + "-L.jpg?default=false", work.edition});
         }
     }
-    return first_good_picture(candidates, web, outage);
+    try_pictures(candidates, "Open Library", web, best, outage);
 }
 
 // ---- Keeping what was found ----
@@ -439,6 +453,7 @@ struct Note {
     std::string pages_from = {};  // Hardcover or Open Library
     bool asked_hardcover = false;
     bool asked_open_library = false;  // for the number of pages
+    bool look_again = false;          // a site was down, so there may be a better cover
 };
 
 using Notes = std::map<std::string, Note>;
@@ -484,7 +499,8 @@ Notes load_notes(const std::filesystem::path& path) {
                                                  .pages = pages,
                                                  .pages_from = value<std::string>(node, {"pages_from"}, pages > 0 ? "Hardcover" : ""),
                                                  .asked_hardcover = value(node, {"asked_hardcover"}, false),
-                                                 .asked_open_library = value(node, {"asked_open_library"}, false)};
+                                                 .asked_open_library = value(node, {"asked_open_library"}, false),
+                                                 .look_again = value(node, {"look_again"}, false)};
     }
     return notes;
 }
@@ -499,7 +515,8 @@ void save_notes(const Notes& notes, bool complete, const std::filesystem::path& 
                 "\n    pages: " + std::to_string(note.pages) +
                 "\n    pages_from: " + json_text(note.pages_from) +
                 "\n    asked_hardcover: " + (note.asked_hardcover ? "true" : "false") +
-                "\n    asked_open_library: " + (note.asked_open_library ? "true" : "false") + "\n";
+                "\n    asked_open_library: " + (note.asked_open_library ? "true" : "false") +
+                "\n    look_again: " + (note.look_again ? "true" : "false") + "\n";
     }
     save_file(text, path);
 }
@@ -572,44 +589,48 @@ void add_covers(std::vector<Entry>& entries, const std::filesystem::path& folder
             return found_there ? *found_there : found_there.emplace(search_open_library(entry, web));
         };
 
-        if (hardcover.working() && !note.asked_hardcover) {
+        // A book without a cover gets another chance every time.
+        if (hardcover.working() && (!note.asked_hardcover || note.url.empty())) {
             Found found = hardcover.look_up(entry);
             note.asked_hardcover = hardcover.working();  // not if it failed halfway
             if (found.pages > 0) {
                 note.pages = found.pages;
                 note.pages_from = "Hardcover";
             }
-            if (found.picture) {
-                picture = std::move(found.picture);
-                note.source = "Hardcover";
-            }
+            picture = std::move(found.picture);
         }
-        if (!picture && !note.url.empty()) {
-            picture = picture_from_before(note, file, web);
-            from_before = true;
-            if (!picture) {
+        const bool had_cover = !note.url.empty();
+        if (!good(picture) && had_cover) {
+            auto old = picture_from_before(note, file, web);
+            if (!old) {
                 throw std::runtime_error("the cover of \"" + entry.title + "\" worked before, but can't be downloaded now. " +
                                          "Try again later. If it never comes back, give the book another ISBN");
             }
+            old->url = note.url;
+            old->edition = note.edition;
+            old->source = note.source;
+            keep_better(picture, std::move(old));
         }
-        if (!picture) {
+        if (!good(picture) && (!had_cover || note.look_again)) {
             bool outage = false;
-            picture = look_in_open_library(entry, web, search, outage);
-            note.source = "Open Library";
-            if (!picture && outage) {
+            look_in_open_library(entry, web, search, picture, outage);
+            note.look_again = outage && !good(picture);
+            if (note.look_again) {
                 // The book may have had a cover under another ISBN or author. Don't lose that for a bad moment.
-                if (std::ranges::any_of(before, [&](const auto& item) { return item.second.title == entry.title && !item.second.url.empty(); })) {
+                if (!had_cover && std::ranges::any_of(before, [&](const auto& item) { return item.second.title == entry.title && !item.second.url.empty(); })) {
                     throw std::runtime_error("Open Library isn't working properly now, and \"" + entry.title + "\" had a cover before. Try again later");
                 }
                 complete = false;
             }
+        } else if (good(picture)) {
+            note.look_again = false;
         }
 
-        if (picture && !from_before) {
+        if (picture) {
+            from_before = had_cover && picture->url == note.url;
             note.url = picture->url;
             note.edition = picture->edition;
-        }
-        if (picture) {
+            note.source = picture->source;
             save_file(picture->bytes, file);
         } else {
             note.source = "drawn";
@@ -636,6 +657,9 @@ void add_covers(std::vector<Entry>& entries, const std::filesystem::path& folder
             ++drawn;
         }
         log << "- " << entry.title << ": " << note.source << (from_before ? ", as before" : "");
+        if (picture && picture->image.width < wide_enough) {
+            log << ", small picture";
+        }
         if (entry.pages > 0) {
             log << " (" << entry.pages << " pages from " << (counted ? note.pages_from : "books.yml") << ")";
         }

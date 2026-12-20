@@ -344,3 +344,74 @@ TEST_CASE("covers: a record without page counts gets them, and a failed search i
     CHECK(run({entry}, "")[0].pages == 0);
     CHECK(run.web.asked.empty());
 }
+
+TEST_CASE("covers: a small one is better than a drawn one, but only if no source has a wide one") {
+    Run run;
+    const Entry entry = frankenstein();
+    const std::string found = R"({"docs":[{"title":"Frankenstein","cover_i":1,"edition_count":9},{"title":"Frankenstein","cover_i":2,"edition_count":5}]})";
+    const auto shade = [&](const std::string& token = key) {
+        std::filesystem::remove_all(run.folder);
+        return static_cast<int>(run({entry}, token)[0].cover.rgb[0]);
+    };
+    run.web.replies = {{"search(", {200, sample("hardcover-search.json")}},
+                       {"books(where", {200, sample("hardcover-books.json")}},
+                       {"frankenstein.jpg", {200, picture(250, 380, 90)}},
+                       {"search.json", {200, found}},
+                       {"/b/id/1-", {200, picture(199, 300, 10)}},
+                       {"/b/id/2-", {200, picture(300, 450, 60)}}};
+    CHECK(shade() == 60);  // wide, though from the second source
+    CHECK(run.logged("Frankenstein: Open Library"));
+
+    run.web.replies["/b/id/2-"] = {200, picture(240, 360, 60)};
+    CHECK(shade() == 90);  // both small, so the widest
+    CHECK(run.logged("Frankenstein: Hardcover, small picture"));
+    CHECK(shade("") == 60);
+
+    // A key that comes later doesn't swap a wide cover for a small one.
+    run.web.replies["/b/id/2-"] = {200, picture(300, 450, 60)};
+    CHECK(shade("") == 60);
+    CHECK(run({entry})[0].cover.rgb[0] == 60);
+    CHECK(run.logged("Open Library, as before"));
+
+    // A small cover is kept like any other, without looking again.
+    run.web.replies["/b/id/2-"] = {200, picture(200, 300, 60)};
+    CHECK(shade("") == 60);
+    run.web.asked.clear();
+    CHECK(run({entry}, "")[0].cover.rgb[0] == 60);
+    CHECK(run.web.asked.empty());
+
+    // Too small to use.
+    run.web.replies["/b/id/2-"] = {200, picture(199, 300, 60)};
+    shade("");
+    CHECK(run.logged("Frankenstein: drawn"));
+    // A drawn book gets another chance, at Hardcover too.
+    CHECK(run({entry})[0].cover.rgb[0] == 90);
+}
+
+TEST_CASE("covers: a small one found while a site is down is only for now") {
+    Run run;
+    run.web.replies = {{"search(", {200, sample("hardcover-search.json")}},
+                       {"books(where", {200, sample("hardcover-books.json")}},
+                       {"frankenstein.jpg", {200, picture(250, 380, 90)}},
+                       {"openlibrary", {503, ""}}};
+    CHECK(run({frankenstein()})[0].cover.rgb[0] == 90);
+    CHECK(read(run.folder / "covers.yml").find("complete: false") != std::string::npos);
+    run.web.replies.erase("openlibrary");
+    run.web.replies["search.json"] = {200, R"({"docs":[{"title":"Frankenstein","cover_i":2,"edition_count":5}]})"};
+    run.web.replies["/b/id/2-"] = {200, picture(300, 450, 60)};
+    CHECK(run({frankenstein()})[0].cover.rgb[0] == 60);
+    CHECK(read(run.folder / "covers.yml").find("complete: true") != std::string::npos);
+}
+
+TEST_CASE("covers: a small cover is better than a title page") {
+    Run run;
+    Image page(400, 600);
+    std::ranges::fill(page.rgb, std::uint8_t{255});
+    std::fill_n(page.rgb.begin(), page.rgb.size() / 10, std::uint8_t{20});
+    const auto path = std::filesystem::temp_directory_path() / "bookshelf_test_page.png";
+    save_png(page, path);
+    run.web.replies = {{"search.json", {200, R"({"docs":[{"title":"Flatland","cover_i":1,"edition_count":9},{"title":"Flatland","cover_i":2,"edition_count":5}]})"}},
+                       {"/b/id/1-", {200, read(path)}},
+                       {"/b/id/2-", {200, picture(220, 330, 60)}}};
+    CHECK(run({{"Flatland", "Edwin A. Abbott", Status::read}}, "")[0].cover.rgb[0] == 60);
+}

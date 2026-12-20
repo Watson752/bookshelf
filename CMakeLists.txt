@@ -30,6 +30,7 @@ add_library(bookshelf_core STATIC
     src/library.cpp
     src/output.cpp
     src/scene.cpp
+    src/shelf.cpp
     src/text.cpp
     src/trace.cpp)
 target_include_directories(bookshelf_core PUBLIC src)
@@ -48,6 +49,7 @@ add_executable(tests
     tests/test_camera.cpp
     tests/test_math.cpp
     tests/test_output.cpp
+    tests/test_shelf.cpp
     tests/test_text.cpp
     tests/test_trace.cpp)
 target_include_directories(tests SYSTEM PRIVATE third_party/doctest)

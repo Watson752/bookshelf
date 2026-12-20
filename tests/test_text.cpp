@@ -51,6 +51,7 @@ TEST_CASE("text: accents count as one letter, and broken bytes are safe") {
 
 TEST_CASE("cover: long, short and empty names all draw") {
     const Font font(FONT_FILE);
-    CHECK(draw_cover("Twenty Thousand Leagues Under the Sea", "Jules Verne", font).width == 480);
-    CHECK(draw_cover("Donaudampfschifffahrtsgesellschaft", "", font).width == 480);
+    const Design design{{0.1f, 0.2f, 0.1f}, 0};
+    CHECK(draw_cover("Twenty Thousand Leagues Under the Sea", "Jules Verne", font, design).width == 480);
+    CHECK(draw_cover("Donaudampfschifffahrtsgesellschaft", "", font, design).width == 480);
 }

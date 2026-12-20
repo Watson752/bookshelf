@@ -34,7 +34,8 @@ Each book slides off the shelf, turns to show its cover, and goes back before th
 - 900 px wide. README images show at about 600 to 850 px.
 - Aim for under 3 MB per file. At most 10 books: reading first, then read, then want.
 - About 15 to 20 frames a second while a book moves. While it rests, use one long frame: the book stays completely still, without the slow drift in the reference.
-- If milestone 4 is over budget, first shorten the movement to about 2 seconds per book at 15 frames a second. Only cut books if that isn't enough.
+- Movement takes about 2 seconds per book at 15 frames a second. If a file is over 3 MB, go in this order: lower the moving quality from 85, but not below 75, where blocks start to show. Then drop to 12 frames a second. Then show fewer books, keeping the ones being read first.
+- When a book comes to rest, redraw everything it passed through, so compression leaves no trail.
 - The full render should take under 5 minutes on a GitHub runner. Use all cores.
 - The first frame must look good on its own, since some viewers won't play the animation. Start the loop with the first book already out and showing its cover.
 

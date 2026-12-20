@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "math.hpp"
 #include "output.hpp"
@@ -42,7 +43,7 @@ struct Light {
 
 struct Scene {
     Camera camera;
-    Book book;
+    std::vector<Book> books;
     Box shelf;
     Light light;
 };

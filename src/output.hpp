@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 #include "math.hpp"
@@ -37,8 +38,12 @@ struct Frame {
     const Image* image;
     int milliseconds;
     float quality;  // 0 to 100
+    bool refresh;   // also redraw everything that frames have touched since the last refresh
 };
 
-// Saves an endlessly looping animated WebP. Each frame stores only the rectangle that
-// changed since the one before. Throws std::runtime_error.
-void save_webp(const std::vector<Frame>& frames, const std::filesystem::path& path);
+// An endlessly looping animated WebP, as the bytes of the file. Each frame stores only the
+// blocks of 16 by 16 pixels that changed. Moving things leave faint traces behind, because
+// compression isn't exact: refresh clears them. Throws std::runtime_error.
+std::string encode_webp(const std::vector<Frame>& frames);
+
+void save_file(const std::string& bytes, const std::filesystem::path& path);

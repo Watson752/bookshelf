@@ -15,6 +15,7 @@ namespace {
 
 constexpr float infinity = std::numeric_limits<float>::infinity();
 constexpr float tiny = 1e-4f;  // start new rays just off the surface, so they don't hit it again
+constexpr float nearby = 0.4f;  // things further away than this don't dim the ambient light
 
 // The stretch of a ray inside a solid, with the surface normals at both ends.
 struct Span {
@@ -105,6 +106,9 @@ struct Shape {
           radius((half * half + bulge * bulge) / (2 * bulge)),
           centre_z(joint + bulge - radius) {}
 
+    Vec3 low() const { return {-half, 0, back}; }
+    Vec3 high() const { return {half, height, joint + bulge}; }
+
     float half, height;
     float back;      // fore-edge of the covers
     float bulge;     // how far the spine curves out
@@ -119,6 +123,89 @@ Ray into_local(const Ray& ray, const Mat3& rotation, Vec3 origin) {
     // Undo the object's move and turn on the ray. Turning keeps lengths, so distances still hold.
     const Mat3 undo = transpose(rotation);
     return {undo * (ray.origin - origin), undo * ray.direction};
+}
+
+// A book with everything worked out that is the same for every ray.
+struct Solid {
+    explicit Solid(const Book& b) : book(&b), shape(b.size), undo(transpose(b.rotation)),
+          centre(b.base + b.rotation * ((shape.low() + shape.high()) * 0.5f)),
+          radius_squared(dot(shape.high() - shape.low(), shape.high() - shape.low()) * 0.2501f) {}
+
+    // Quick check against a ball around the book, before the exact one.
+    bool might_hit(const Ray& ray) const {
+        const Vec3 path = centre - ray.origin;
+        const float along = dot(path, ray.direction);
+        const float away = dot(path, path) - along * along;
+        return away <= radius_squared && (along > 0 || dot(path, path) <= radius_squared);
+    }
+
+    const Book* book;
+    Shape shape;
+    Mat3 undo;
+    Vec3 centre;
+    float radius_squared;
+};
+
+std::optional<BookHit> intersect(const Ray& ray, const Solid& solid) {
+    if (!solid.might_hit(ray)) {
+        return std::nullopt;
+    }
+    const Shape& s = solid.shape;
+    const Ray local{solid.undo * (ray.origin - solid.book->base), solid.undo * ray.direction};
+    const float front = s.joint + s.bulge;
+
+    // Most rays miss the whole book, so check that first.
+    const std::optional<Span> bounds = span_box(local, s.low(), s.high());
+    if (!bounds || bounds->leave <= 0) {
+        return std::nullopt;
+    }
+
+    std::optional<BookHit> nearest;
+    const auto consider = [&](float distance, Vec3 normal, Surface surface) {
+        if (distance > 0 && (!nearest || distance < nearest->distance)) {
+            nearest = BookHit{distance, normal, surface, {}};
+        }
+    };
+
+    if (const auto right = span_box(local, {s.half - s.board, 0, s.back}, {s.half, s.height, s.joint})) {
+        consider(right->enter, right->enter_normal, right->enter_normal.x > 0 ? Surface::cover : Surface::cloth);
+    }
+    if (const auto left = span_box(local, {-s.half, 0, s.back}, {-s.half + s.board, s.height, s.joint})) {
+        consider(left->enter, left->enter_normal, Surface::cloth);
+    }
+
+    const float page_half = s.half - s.board;
+    if (const auto pages = span_box(local, {-page_half, s.inset, s.back + s.inset},
+                                    {page_half, s.height - s.inset, s.joint})) {
+        consider(pages->enter, pages->enter_normal, Surface::pages);
+    }
+
+    // The spine: the outer curve with the inner one hollowed out, and pages filling the hollow.
+    const auto inner = span_cylinder(local, s.centre_z, s.radius - s.board);
+    if (const auto outer = span_cylinder(local, s.centre_z, s.radius)) {
+        if (const auto slab = span_box(local, {-s.half, 0, s.joint}, {s.half, s.height, front})) {
+            if (const auto spine = overlap(*outer, *slab)) {
+                if (!inner || spine->enter < inner->enter || spine->enter > inner->leave) {
+                    consider(spine->enter, spine->enter_normal, Surface::spine);
+                } else if (inner->leave < spine->leave) {
+                    consider(inner->leave, -inner->leave_normal, Surface::cloth);
+                }
+            }
+        }
+    }
+    if (inner) {
+        if (const auto slab = span_box(local, {-page_half, s.inset, s.joint}, {page_half, s.height - s.inset, front})) {
+            if (const auto pages = overlap(*inner, *slab)) {
+                consider(pages->enter, pages->enter_normal, Surface::pages);
+            }
+        }
+    }
+
+    if (nearest) {
+        nearest->local = local.origin + local.direction * nearest->distance;
+        nearest->normal = solid.book->rotation * nearest->normal;
+    }
+    return nearest;
 }
 
 // How far along the cover from spine to fore-edge, 0 to 1.
@@ -197,8 +284,30 @@ Vec3 on_sphere(float a, float b) {
     return {ring * std::cos(angle), y, ring * std::sin(angle)};
 }
 
-bool blocked(const Ray& ray, const Scene& scene) {
-    return intersect(ray, scene.book).has_value() || intersect(ray, scene.shelf).has_value();
+struct World {
+    explicit World(const Scene& s) : scene(&s), books(s.books.begin(), s.books.end()) {}
+
+    const Scene* scene;
+    std::vector<Solid> books;
+};
+
+bool blocked(const Ray& ray, const World& world) {
+    return std::ranges::any_of(world.books, [&](const Solid& book) { return intersect(ray, book).has_value(); }) ||
+           intersect(ray, world.scene->shelf).has_value();
+}
+
+// How much something close by shuts out light along a ray: 1 when touching, 0 from `nearby` on.
+float closed_in(const Ray& ray, const World& world) {
+    float distance = nearby;
+    for (const Solid& book : world.books) {
+        if (const auto hit = intersect(ray, book)) {
+            distance = std::min(distance, hit->distance);
+        }
+    }
+    if (const auto hit = intersect(ray, world.scene->shelf)) {
+        distance = std::min(distance, hit->distance);
+    }
+    return 1 - smoothstep(nearby / 2, nearby, distance);
 }
 
 struct Lighting {
@@ -207,8 +316,8 @@ struct Lighting {
 };
 
 // face is the true surface direction. normal may be tilted to fake a small dent.
-Lighting light_at(const Scene& scene, Vec3 point, Vec3 face, Vec3 normal, Vec3 to_eye, const Random& random) {
-    const Light& light = scene.light;
+Lighting light_at(const World& world, Vec3 point, Vec3 face, Vec3 normal, Vec3 to_eye, const Random& random) {
+    const Light& light = world.scene->light;
     const Vec3 start = point + face * tiny;
     Lighting result{light.fill * diffuse(normal, light.to_fill), 0};
 
@@ -216,7 +325,7 @@ Lighting light_at(const Scene& scene, Vec3 point, Vec3 face, Vec3 normal, Vec3 t
     const Vec3 path = light.position + light.radius * on_sphere(random[2], random[3]) - start;
     const Vec3 to_light = normalize(path);
     const float strength = light.strength * light.reach * light.reach / dot(path, path);
-    if (dot(face, to_light) > 0 && !blocked({start, to_light}, scene)) {
+    if (dot(face, to_light) > 0 && !blocked({start, to_light}, world)) {
         result.matt += strength * diffuse(normal, to_light);
         const Vec3 halfway = normalize(to_light + to_eye);
         result.shine = strength * std::pow(diffuse(normal, halfway), 6.0f);  // low power: a broad, faint sheen
@@ -225,7 +334,7 @@ Lighting light_at(const Scene& scene, Vec3 point, Vec3 face, Vec3 normal, Vec3 t
     // Ambient light comes mostly from above and gets darker in corners, where something blocks it.
     const float from_above = 0.75f + 0.25f * face.y;
     const Vec3 sky = normalize(face + 0.999f * on_sphere(random[4], random[5]));
-    result.matt += light.ambient * from_above * (blocked({start, sky}, scene) ? 0.3f : 1.0f);
+    result.matt += light.ambient * from_above * (1 - 0.7f * closed_in({start, sky}, world));
     return result;
 }
 
@@ -249,43 +358,69 @@ float wood(Vec3 p, Vec3 normal) {
     return (top ? 1.0f : 0.62f) * (1 + 0.05f * grain);
 }
 
-// Darkens the shelf right around the book's foot. Fades as the book lifts off.
-float contact_shadow(const Book& book, const Shape& shape, Vec3 point) {
-    const Vec3 p = transpose(book.rotation) * (point - book.base);
+// Darkens the shelf right around a book's foot. Fades as the book lifts off.
+float contact_shadow(const Solid& book, Vec3 point) {
+    const Shape& shape = book.shape;
+    const Vec3 p = book.undo * (point - book.book->base);
     // Distance to the foot: a rectangle up to the joint, plus the curved spine in front of it.
     const float beside = std::max(std::abs(p.x) - shape.half, 0.0f);
     const float curve = std::hypot(std::min(std::abs(p.x), shape.half), p.z - shape.centre_z) - shape.radius;
     const float to_block = std::hypot(beside, std::max({shape.back - p.z, p.z - shape.joint, 0.0f}));
     const float to_spine = std::hypot(beside, std::max({curve, shape.joint - p.z, 0.0f}));
     const float away = std::min(to_block, to_spine) + 2 * std::abs(p.y);
-    return 1 - 0.45f * std::exp(-away / 0.07f) - 0.35f * std::exp(-away / 0.015f);
+    return away > nearby ? 1 : 1 - 0.45f * std::exp(-away / 0.07f) - 0.35f * std::exp(-away / 0.015f);
 }
 
-void add_sample(Layer& layer, const Scene& scene, const Shape& shape, const Ray& ray, const Random& random) {
-    const std::optional<BookHit> book = intersect(ray, scene.book);
-    const std::optional<Hit> shelf = intersect(ray, scene.shelf);
-    const Vec3 to_eye = -ray.direction;
-
-    if (book && (!shelf || book->distance < shelf->distance)) {
-        Vec3 normal = book->normal;
-        if (book->surface == Surface::cover) {
-            // The groove where a hardcover bends: tilt the normal down one side and up the other.
-            const float x = (across_cover(shape, book->local) - 0.055f) / 0.012f;
-            normal = normalize(normal + scene.book.rotation * Vec3{0, 0, 0.9f * x * std::exp(-x * x)});
+// Adds what one ray sees. Returns the book it hit, if any.
+const Book* add_sample(Layer& layer, const World& world, const Ray& ray, const Random& random) {
+    std::optional<BookHit> hit;
+    const Solid* book = nullptr;
+    for (const Solid& candidate : world.books) {
+        const std::optional<BookHit> next = intersect(ray, candidate);
+        if (next && (!hit || next->distance < hit->distance)) {
+            hit = next;
+            book = &candidate;
         }
-        const Vec3 point = ray.origin + ray.direction * book->distance;
-        const Lighting light = light_at(scene, point, book->normal, normal, to_eye, random);
-        const Material material = material_at(scene.book, shape, *book);
+    }
+    const std::optional<Hit> shelf = intersect(ray, world.scene->shelf);
+    const Vec3 to_eye = -ray.direction;
+    const auto see = [&](float distance) {
+        const Vec3 point = ray.origin + ray.direction * distance;
+        const bool first = layer.low.x > layer.high.x;
+        for (int axis = 0; axis < 3; ++axis) {
+            layer.low[axis] = first ? point[axis] : std::min(layer.low[axis], point[axis]);
+            layer.high[axis] = first ? point[axis] : std::max(layer.high[axis], point[axis]);
+        }
+        return point;
+    };
+
+    if (hit && (!shelf || hit->distance < shelf->distance)) {
+        Vec3 normal = hit->normal;
+        if (hit->surface == Surface::cover) {
+            // The groove where a hardcover bends: tilt the normal down one side and up the other.
+            const float x = (across_cover(book->shape, hit->local) - 0.055f) / 0.012f;
+            normal = normalize(normal + book->book->rotation * Vec3{0, 0, 0.9f * x * std::exp(-x * x)});
+        }
+        const Lighting light = light_at(world, see(hit->distance), hit->normal, normal, to_eye, random);
+        const Material material = material_at(*book->book, book->shape, *hit);
         const float shine = material.shine * light.shine;
         layer.book = layer.book + material.colour * light.matt + Vec3{shine, shine, shine};
         layer.book_cover += 1;
-    } else if (shelf) {
-        const Vec3 point = ray.origin + ray.direction * shelf->distance;
-        const float light = light_at(scene, point, shelf->normal, shelf->normal, to_eye, random).matt;
-        layer.shelf_light += light * wood(point - scene.shelf.centre, shelf->normal) *
-                             (shelf->normal.y > 0.5f ? contact_shadow(scene.book, shape, point) : 1.0f);
+        return book->book;
+    }
+    if (shelf) {
+        const Vec3 point = see(shelf->distance);
+        float light = light_at(world, point, shelf->normal, shelf->normal, to_eye, random).matt *
+                      wood(point - world.scene->shelf.centre, shelf->normal);
+        if (shelf->normal.y > 0.5f) {
+            for (const Solid& standing : world.books) {
+                light *= contact_shadow(standing, point);
+            }
+        }
+        layer.shelf_light += light;
         layer.shelf_cover += 1;
     }
+    return nullptr;
 }
 
 // A rectangle of pixels that an object can't reach outside of.
@@ -312,6 +447,71 @@ Area area_on_picture(const View& view, const Mat3& rotation, Vec3 origin, Vec3 l
     return area;
 }
 
+Area area_on_picture(const View& view, const Solid& book) {
+    return area_on_picture(view, book.book->rotation, book.book->base, book.shape.low(), book.shape.high());
+}
+
+// Whether a book could change what a pixel sees, apart from standing in front of it: by being
+// near enough to dim the ambient light, or by coming between it and any part of the main light.
+bool could_shade(const Solid& book, const Light& light, const Layer& seen) {
+    if (seen.low.x > seen.high.x) {
+        return false;  // only background
+    }
+    const Vec3 low = book.shape.low(), high = book.shape.high();
+    const Vec3 centre = (seen.low + seen.high) * 0.5f;
+    const float radius = length(seen.high - seen.low) / 2 + 2 * tiny;
+
+    const Vec3 local = book.undo * (centre - book.book->base);
+    Vec3 gap;
+    for (int axis = 0; axis < 3; ++axis) {
+        gap[axis] = std::max({low[axis] - local[axis], local[axis] - high[axis], 0.0f});
+    }
+    if (length(gap) < nearby + radius) {
+        return true;
+    }
+    // Lines to all parts of the light make a cone, with its tip here. One line to the middle
+    // stands for all of them, if the book is fattened by the cone's width at its far side.
+    const Vec3 path = light.position - centre;
+    const float far_side = length(book.centre - centre) + std::sqrt(book.radius_squared);
+    const float spread = radius + light.radius * std::min(far_side / (length(path) - light.radius), 1.0f);
+    const Vec3 fatten{spread, spread, spread};
+    const auto between = span_box({local, book.undo * normalize(path)}, low - fatten, high + fatten);
+    return between && between->leave > 0 && between->enter < length(path);
+}
+
+// Calls work(y) for every row. Each thread takes the next free row until none are left.
+template <typename Work>
+void for_each_row(int height, Work work) {
+    std::atomic<int> next_row = 0;
+    std::vector<std::jthread> threads;
+    for (unsigned i = 0; i < std::max(1u, std::thread::hardware_concurrency()); ++i) {
+        threads.emplace_back([&] {
+            for (int y = next_row++; y < height; y = next_row++) {
+                work(y);
+            }
+        });
+    }
+}  // jthreads wait for their work to finish here
+
+// special is a book with its own number of samples, or null.
+Layer trace_pixel(const World& world, const View& view, int x, int y, int samples, const Book* special, int special_samples) {
+    Layer sum;
+    int taken = 0, wanted = samples;
+    while (taken < wanted) {
+        const Random random(x, y, taken++);
+        const Ray ray = camera_ray(view, static_cast<float>(x) + random[0], static_cast<float>(y) + random[1]);
+        if (const Book* book = add_sample(sum, world, ray, random); book && book == special) {
+            wanted = special_samples;
+        }
+    }
+    const float share = 1 / static_cast<float>(taken);
+    sum.book = sum.book * share;
+    sum.book_cover *= share;
+    sum.shelf_light *= share;
+    sum.shelf_cover *= share;
+    return sum;
+}
+
 }  // namespace
 
 std::optional<Hit> intersect_box(const Ray& ray, Vec3 half_size) {
@@ -330,104 +530,44 @@ std::optional<Hit> intersect(const Ray& ray, const Box& box) {
     return hit;
 }
 
-std::optional<BookHit> intersect(const Ray& ray, const Book& book) {
-    const Ray local = into_local(ray, book.rotation, book.base);
-    const Shape s(book.size);
-    const float front = s.joint + s.bulge;
-
-    // Most rays miss the whole book, so check that first.
-    const std::optional<Span> bounds = span_box(local, {-s.half, 0, s.back}, {s.half, s.height, front});
-    if (!bounds || bounds->leave <= 0) {
-        return std::nullopt;
-    }
-
-    std::optional<BookHit> nearest;
-    const auto consider = [&](float distance, Vec3 normal, Surface surface) {
-        if (distance > 0 && (!nearest || distance < nearest->distance)) {
-            nearest = BookHit{distance, normal, surface, {}};
-        }
-    };
-
-    if (const auto right = span_box(local, {s.half - s.board, 0, s.back}, {s.half, s.height, s.joint})) {
-        consider(right->enter, right->enter_normal, right->enter_normal.x > 0 ? Surface::cover : Surface::cloth);
-    }
-    if (const auto left = span_box(local, {-s.half, 0, s.back}, {-s.half + s.board, s.height, s.joint})) {
-        consider(left->enter, left->enter_normal, Surface::cloth);
-    }
-
-    const float page_half = s.half - s.board;
-    if (const auto pages = span_box(local, {-page_half, s.inset, s.back + s.inset},
-                                    {page_half, s.height - s.inset, s.joint})) {
-        consider(pages->enter, pages->enter_normal, Surface::pages);
-    }
-
-    // The spine: the outer curve with the inner one hollowed out, and pages filling the hollow.
-    const auto inner = span_cylinder(local, s.centre_z, s.radius - s.board);
-    if (const auto outer = span_cylinder(local, s.centre_z, s.radius)) {
-        if (const auto slab = span_box(local, {-s.half, 0, s.joint}, {s.half, s.height, front})) {
-            if (const auto spine = overlap(*outer, *slab)) {
-                if (!inner || spine->enter < inner->enter || spine->enter > inner->leave) {
-                    consider(spine->enter, spine->enter_normal, Surface::spine);
-                } else if (inner->leave < spine->leave) {
-                    consider(inner->leave, -inner->leave_normal, Surface::cloth);
-                }
-            }
-        }
-    }
-    if (inner) {
-        if (const auto slab = span_box(local, {-page_half, s.inset, s.joint}, {page_half, s.height - s.inset, front})) {
-            if (const auto pages = overlap(*inner, *slab)) {
-                consider(pages->enter, pages->enter_normal, Surface::pages);
-            }
-        }
-    }
-
-    if (nearest) {
-        nearest->local = local.origin + local.direction * nearest->distance;
-        nearest->normal = book.rotation * nearest->normal;
-    }
-    return nearest;
-}
+std::optional<BookHit> intersect(const Ray& ray, const Book& book) { return intersect(ray, Solid(book)); }
 
 float diffuse(Vec3 normal, Vec3 to_light) { return std::max(0.0f, dot(normal, to_light)); }
 
-Layers trace(const Scene& scene, int width, int height, Samples samples) {
+Layers trace(const Scene& scene, int width, int height, int samples) {
     Layers layers{width, height, std::vector<Layer>(static_cast<std::size_t>(width) * static_cast<std::size_t>(height))};
-    const Shape shape(scene.book.size);
+    const World world(scene);
     const View view = make_view(scene.camera, width, height);
-    const Area book = area_on_picture(view, scene.book.rotation, scene.book.base,
-                                      {-shape.half, 0, shape.back}, {shape.half, shape.height, shape.joint + shape.bulge});
-    const Area shelf = area_on_picture(view, scene.shelf.rotation, scene.shelf.centre, -scene.shelf.half_size,
-                                       scene.shelf.half_size);
-
-    // Each thread takes the next free row until none are left.
-    std::atomic<int> next_row = 0;
-    const auto work = [&] {
-        for (int y = next_row++; y < height; y = next_row++) {
-            for (int x = 0; x < width; ++x) {
-                if (!book.contains(x, y) && !shelf.contains(x, y)) {
-                    continue;  // empty background
-                }
-                Layer sum;
-                int taken = 0;
-                while (taken < (sum.book_cover > 0 ? samples.book : samples.shelf)) {
-                    const Random random(x, y, taken++);
-                    add_sample(sum, scene, shape,
-                               camera_ray(view, static_cast<float>(x) + random[0], static_cast<float>(y) + random[1]), random);
-                }
-                const float share = 1 / static_cast<float>(taken);
-                layers.pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) +
-                              static_cast<std::size_t>(x)] = {sum.book * share, sum.book_cover * share,
-                                                              sum.shelf_light * share, sum.shelf_cover * share};
+    std::vector<Area> areas{area_on_picture(view, scene.shelf.rotation, scene.shelf.centre, -scene.shelf.half_size,
+                                            scene.shelf.half_size)};
+    for (const Solid& book : world.books) {
+        areas.push_back(area_on_picture(view, book));
+    }
+    for_each_row(height, [&](int y) {
+        Layer* row = &layers.pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(width)];
+        for (int x = 0; x < width; ++x) {
+            if (std::ranges::any_of(areas, [&](const Area& area) { return area.contains(x, y); })) {
+                row[x] = trace_pixel(world, view, x, y, samples, nullptr, 0);
             }
         }
-    };
-    {
-        std::vector<std::jthread> threads;
-        for (unsigned i = 0; i < std::max(1u, std::thread::hardware_concurrency()); ++i) {
-            threads.emplace_back(work);
+    });
+    return layers;
+}
+
+Layers retrace(const Layers& before, const Scene& scene, const Book& changed, int samples, int book_samples) {
+    Layers layers = before;
+    const World world(scene);
+    const Solid book(changed);
+    const View view = make_view(scene.camera, before.width, before.height);
+    const Area area = area_on_picture(view, book);
+    for_each_row(before.height, [&](int y) {
+        Layer* row = &layers.pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(before.width)];
+        for (int x = 0; x < before.width; ++x) {
+            if (area.contains(x, y) || could_shade(book, scene.light, row[x])) {
+                row[x] = trace_pixel(world, view, x, y, samples, &changed, book_samples);
+            }
         }
-    }  // jthreads wait for their work to finish here
+    });
     return layers;
 }
 

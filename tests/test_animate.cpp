@@ -1,25 +1,41 @@
 #include <webp/demux.h>
 
 #include <cstdlib>
-#include <fstream>
-#include <iterator>
 #include <memory>
 
 #include "animate.hpp"
 #include "near.hpp"
 #include "output.hpp"
+#include "shelf.hpp"
 
-TEST_CASE("animate: turns from spine to cover, the same way back") {
-    CHECK(turn_at(0) == 0);
-    CHECK(turn_at(last_pose) == doctest::Approx(-pi / 3));
+TEST_CASE("animate: from home to showing the cover") {
+    const Path path{.home = -1.5f, .row_end = 0, .stage = 1.4f};
+    const Pose home = pose_at(path, 0), showing = pose_at(path, 1);
+    CHECK(home.base == near(-1.5f, 0, 0));
+    CHECK(home.turn == 0);
+    CHECK(home.caption == 0);
+    CHECK(showing.base.x == doctest::Approx(1.4f));
+    CHECK(showing.base.y == doctest::Approx(0));  // standing on the shelf again
+    CHECK(showing.turn < -pi / 3);
+    CHECK(showing.caption == 1);
+}
 
-    const auto steps = timeline();
-    CHECK(steps.front().pose == last_pose);  // the first frame shows the cover
-    for (std::size_t i = 1; i < steps.size(); ++i) {
-        CHECK(std::abs(steps[i].pose - steps[i - 1].pose) == 1);
-        CHECK(steps[i].pose == steps[steps.size() - i].pose);  // mirrored
+TEST_CASE("timeline: one book at a time, the same way back, and a smooth loop") {
+    const auto steps = timeline(3, 12);
+    CHECK(steps.front().book == 0);
+    CHECK(steps.front().picture == 12);  // the first frame shows the first cover
+    int total = 0;
+    for (std::size_t i = 0; i < steps.size(); ++i) {
+        const Step& step = steps[i];
+        const Step& next = steps[(i + 1) % steps.size()];
+        CHECK(std::abs(next.picture - step.picture) == 1);
+        if (next.book != step.book) {
+            CHECK(step.picture == 0);  // only changes over when everything is at home
+        }
+        total += step.milliseconds;
     }
-    CHECK(steps.back().pose == last_pose - 1);  // and the loop closes smoothly
+    CHECK(total > 3 * 5500);
+    CHECK(total < 3 * 6000);
 }
 
 TEST_CASE("webp: plays back, and stores only the part that changed") {
@@ -33,13 +49,8 @@ TEST_CASE("webp: plays back, and stores only the part that changed") {
     }
     second.pixel(2, 40)[0] += 2;  // too small to see, so it shouldn't count as a change
 
-    const auto path = std::filesystem::temp_directory_path() / "bookshelf_test_animation.webp";
-    save_webp({{&first, 500, 90}, {&second, 70, 90}}, path);
-    std::ifstream file(path, std::ios::binary);
-    const std::string bytes(std::istreambuf_iterator<char>(file), {});
-    file.close();
-    std::filesystem::remove(path);
-    const WebPData data{reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()};
+    const std::string bytes = encode_webp({{&first, 500, 90, true}, {&second, 70, 90, false}});
+        const WebPData data{reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()};
 
     const std::unique_ptr<WebPDemuxer, decltype(&WebPDemuxDelete)> demuxer(WebPDemux(&data), &WebPDemuxDelete);
     REQUIRE(demuxer);
@@ -48,8 +59,8 @@ TEST_CASE("webp: plays back, and stores only the part that changed") {
     WebPIterator frame;
     REQUIRE(WebPDemuxGetFrame(demuxer.get(), 2, &frame));
     CHECK(frame.duration == 70);
-    CHECK(frame.width <= 14);
-    CHECK(frame.height <= 12);
+    CHECK(frame.width == 32);  // whole blocks of 16 from x = 16 to 48
+    CHECK(frame.height == 32);
     WebPDemuxReleaseIterator(&frame);
 
     const std::unique_ptr<WebPAnimDecoder, decltype(&WebPAnimDecoderDelete)> decoder(
@@ -62,4 +73,34 @@ TEST_CASE("webp: plays back, and stores only the part that changed") {
     REQUIRE(WebPAnimDecoderGetNext(decoder.get(), &rgba, &time));
     CHECK(rgba[(15 * 64 + 36) * 4] < 10);                  // inside the dark patch
     CHECK(std::abs(int{rgba[(40 * 64 + 10) * 4]} - 200) < 4);  // outside it
+}
+
+TEST_CASE("webp: a refresh clears the traces of what moved past") {
+    Image empty(64, 64);
+    std::fill(empty.rgb.begin(), empty.rgb.end(), std::uint8_t{200});
+    Image busy = empty;
+    for (int y = 4; y < 44; ++y) {
+        for (int x = 4; x < 44; ++x) {
+            busy.set(x, y, {static_cast<float>((x * 7 + y * 3) % 10) / 10, 0.1f, static_cast<float>(y % 5) / 5});
+        }
+    }
+    // At quality 0 something is left behind. Nothing changes after that, yet the last frame repaints it.
+    const std::string bytes = encode_webp({{&empty, 100, 95, true}, {&busy, 100, 0, false}, {&empty, 100, 0, false}, {&empty, 100, 95, true}});
+    const WebPData data{reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()};
+    const std::unique_ptr<WebPAnimDecoder, decltype(&WebPAnimDecoderDelete)> decoder(
+        WebPAnimDecoderNew(&data, nullptr), &WebPAnimDecoderDelete);
+    REQUIRE(decoder);
+    std::uint8_t* rgba = nullptr;
+    int time = 0, frames = 0;
+    while (WebPAnimDecoderHasMoreFrames(decoder.get())) {
+        REQUIRE(WebPAnimDecoderGetNext(decoder.get(), &rgba, &time));
+        ++frames;
+    }
+    CHECK(frames == 4);
+    CHECK(time == 400);
+    int worst = 0;
+    for (std::size_t i = 0; i < 64 * 64 * 4; i += 4) {
+        worst = std::max(worst, std::abs(int{rgba[i]} - 200));
+    }
+    CHECK(worst <= 2);
 }

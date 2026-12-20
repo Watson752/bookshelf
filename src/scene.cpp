@@ -48,7 +48,7 @@ Image draw_spine(Vec3 cloth, const std::string& title, const Font& font, float s
     }
     constexpr float room = length - 190;
     const float widest = static_cast<float>(across) * 0.52f;
-    const float size = std::clamp(widest * room / std::max(text_width(font, title, widest), 1.0f), widest * 0.6f, widest);
+    const float size = std::clamp(0.99f * widest * room / std::max(text_width(font, title, widest), 1.0f), widest * 0.45f, widest);
     draw_text(flat, font, shorten_text(font, title, size, room), length / 2.0f, middle + size * 0.23f, size, ink);
 
     Image spine(across, length);

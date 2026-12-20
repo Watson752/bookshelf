@@ -115,34 +115,34 @@ TEST_CASE("colour: sRGB survives a round trip") {
 TEST_CASE("shelf: darkest where the book touches it, and lighter once the book lifts") {
     Scene scene{
         .camera = {.position = {0, 5, 0.01f}, .target = {0, 0, 0}, .vertical_fov = pi / 8},
-        .book = red_book(),
+        .books = {red_book()},
         .shelf = {.centre = {0, -0.1f, 0}, .half_size = {2, 0.1f, 1}, .rotation = {}},
         // Only ambient light, so there is no cast shadow to confuse things.
         .light = {.position = {0, 5, 0}, .radius = 0.1f, .strength = 0, .reach = 1, .to_fill = {0, 1, 0}, .fill = 0, .ambient = 1},
     };
     // Straight down on the shelf. Pixels count out from the book, whose side is at x = 0.1.
     const auto brightness_at = [&](float x) {
-        const Layers layers = trace(scene, 100, 100, {64, 64});
+        const Layers layers = trace(scene, 100, 100, 64);
         const float half_view = 5 * std::tan(pi / 16);
         const auto column = static_cast<std::size_t>((x / half_view + 1) * 50);
         return layers.pixels[50 * 100 + column].shelf_light;
     };
     const float touching = brightness_at(0.14f), away = brightness_at(0.8f);
     CHECK(touching < 0.6f * away);
-    scene.book.base.y = 0.3f;
+    scene.books[0].base.y = 0.3f;
     CHECK(brightness_at(0.14f) > 1.2f * touching);
 }
 
 TEST_CASE("render: exact background, a shadow on the shelf, and the same picture twice") {
     const Scene scene{
         .camera = {.position = {0, 1, 5}, .target = {0, 0.4f, 0}, .vertical_fov = pi / 8},
-        .book = red_book(),
+        .books = {red_book()},
         .shelf = {.centre = {0, -0.1f, 0}, .half_size = {2, 0.1f, 1}, .rotation = {}},
         .light = {.position = {-5, 5, 0}, .radius = 0.1f, .strength = 1, .reach = 7, .to_fill = {0, 0, 1}, .fill = 0, .ambient = 0.1f},
     };
-    const Layers layers = trace(scene, 60, 30, {16, 16});
+    const Layers layers = trace(scene, 60, 30, 16);
 
-    const Image image = colour(layers, {.background = hex(0xf4f0e8), .shelf = hex(0xffffff)});
+    const Image image = colour(layers, {.background = hex(0xf4f0e8), .shelf = hex(0xffffff), .ink = {}, .accent = {}});
     CHECK(image.rgb[0] == 0xf4);
     CHECK(image.rgb[1] == 0xf0);
     CHECK(image.rgb[2] == 0xe8);
@@ -165,6 +165,37 @@ TEST_CASE("render: exact background, a shadow on the shelf, and the same picture
     };
     CHECK(shelf_at({0.35f, 0, 0}) < 0.5f * shelf_at({-0.35f, 0, 0}));
 
-    const Image again = colour(trace(scene, 60, 30, {16, 16}), {.background = hex(0xf4f0e8), .shelf = hex(0xffffff)});
+    const Image again = colour(trace(scene, 60, 30, 16), {.background = hex(0xf4f0e8), .shelf = hex(0xffffff), .ink = {}, .accent = {}});
     CHECK(image.rgb == again.rgb);
+}
+
+TEST_CASE("retrace: the same picture as tracing everything again") {
+    // Three books close together. The last one moves from the row to the front right.
+    Scene scene{
+        .camera = {.position = {0, 1.5f, 5}, .target = {0, 0.4f, 0}, .vertical_fov = pi / 8},
+        .books = {red_book(), red_book(), red_book()},
+        .shelf = {.centre = {0, -0.1f, 0}, .half_size = {2, 0.1f, 0.6f}, .rotation = {}},
+        .light = {.position = {-2, 4, 3}, .radius = 0.5f, .strength = 1, .reach = 5, .to_fill = {0, 0, 1}, .fill = 0.1f, .ambient = 0.4f},
+    };
+    scene.books[0].base.x = -0.8f;
+    scene.books[1].base.x = -0.55f;
+    scene.books[2].base.x = -0.3f;
+    const auto same = [](const Layers& a, const Layers& b) {
+        const Theme theme{.background = hex(0xf4f0e8), .shelf = hex(0xffffff), .ink = {}, .accent = {}};
+        return colour(a, theme).rgb == colour(b, theme).rgb;
+    };
+
+    const Layers all = trace(scene, 120, 60, 16);
+    Book moving = scene.books[2];
+    scene.books.pop_back();
+    const Layers gap = retrace(all, scene, moving, 16, 16);
+    CHECK(same(gap, trace(scene, 120, 60, 16)));
+    CHECK_FALSE(same(gap, all));
+
+    scene.books.push_back(moving);
+    for (const float way : {0.2f, 0.6f, 1.0f}) {
+        scene.books[2].base = {-0.3f + way, 0.1f * way, 0.5f};
+        scene.books[2].rotation = rotation_y(-way);
+        CHECK(same(retrace(gap, scene, scene.books[2], 16, 16), trace(scene, 120, 60, 16)));
+    }
 }

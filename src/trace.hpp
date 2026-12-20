@@ -36,10 +36,12 @@ float diffuse(Vec3 normal, Vec3 to_light);
 
 // What one pixel sees, without the colours that depend on the theme.
 struct Layer {
-    Vec3 book;              // the book's finished colour, times how much of the pixel it fills
-    float book_cover = 0;   // how much of the pixel the book fills, 0 to 1
+    Vec3 book;              // the books' finished colour, times how much of the pixel they fill
+    float book_cover = 0;   // how much of the pixel books fill, 0 to 1
     float shelf_light = 0;  // light on the shelf, times how much of the pixel it fills
     float shelf_cover = 0;
+    Vec3 low{1, 1, 1};      // a box around every point this pixel sees. Empty if low is above high.
+    Vec3 high{-1, -1, -1};
 };
 
 struct Layers {
@@ -51,17 +53,19 @@ struct Layers {
 struct Theme {
     Vec3 background;
     Vec3 shelf;
-};
-
-// Rays per pixel. The shelf has its own number, because it must not change when the book
-// switches between moving and resting: that would flicker, and make the file bigger.
-struct Samples {
-    int book;
-    int shelf;  // at least as many as for the book
+    Vec3 ink;
+    Vec3 accent;
 };
 
 // The slow part. Uses every core, and gives the same result however many there are.
-Layers trace(const Scene& scene, int width, int height, Samples samples);
+Layers trace(const Scene& scene, int width, int height, int samples);
+
+// The same picture as trace(scene), but much quicker when only one book differs from the scene
+// of `before`: pixels that book can't reach, not even with its shadow, are copied. Pass the book
+// where it is now if it was added, or where it was if it was taken away.
+// Pixels that see the changed book take book_samples, and all others take samples, so that
+// still things look exactly the same in every frame.
+Layers retrace(const Layers& before, const Scene& scene, const Book& changed, int samples, int book_samples);
 
 // The quick part, once per theme.
 Image colour(const Layers& layers, const Theme& theme);

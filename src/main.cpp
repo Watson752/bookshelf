@@ -19,8 +19,8 @@ int main(int argc, char** argv) {
         constexpr std::size_t limit = 3'000'000;  // bytes per file
         constexpr float resting_quality = 95;
         const std::vector<Theme> themes{
-            {.background = hex(0xf4f0e8), .shelf = hex(0xcfc8ba), .cloth = hex(0xddd5c6), .ink = hex(0x1d252b), .accent = hex(0xc2402e)},
-            {.background = hex(0x1d252b), .shelf = hex(0x4b5962), .cloth = hex(0x43515b), .ink = hex(0xf4f0e8), .accent = hex(0xd65a43)}};
+            {.background = hex(0xf4f0e8), .shelf = hex(0xcfc8ba), .ink = hex(0x1d252b), .accent = hex(0xc2402e)},
+            {.background = hex(0x1d252b), .shelf = hex(0x4b5962), .ink = hex(0xf4f0e8), .accent = hex(0xd65a43)}};
         const std::vector<std::string> names{"books-light.webp", "books-dark.webp"};
         constexpr std::size_t most_books = 10;
         const std::filesystem::path list = argc > 1 ? argv[1] : "books.yml";

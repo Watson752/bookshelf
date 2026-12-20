@@ -233,8 +233,6 @@ std::uint32_t scramble(std::uint32_t x) {
 struct Material {
     Vec3 colour;
     float shine;
-    float cloth = 0;  // how much of the theme's cloth and ink colours to add
-    float ink = 0;
 };
 
 Material material_at(const Book& book, const Shape& shape, const BookHit& hit) {
@@ -246,11 +244,10 @@ Material material_at(const Book& book, const Shape& shape, const BookHit& hit) {
             // Measure around the curve, so the title isn't stretched towards the edges.
             const float edge = std::asin(shape.half / shape.radius);
             const float around = std::asin(std::clamp(p.x / shape.radius, -1.0f, 1.0f)) / edge;
-            const float ink = read_image(book.spine, (around + 1) / 2, 1 - p.y / shape.height).x;
-            return {{}, 0.10f, book.tone * (1 - ink), ink};
+            return {read_image(book.spine, (around + 1) / 2, 1 - p.y / shape.height), 0.10f};
         }
         case Surface::cloth:
-            return {{}, 0.10f, book.tone};
+            return {book.cloth, 0.10f};
         case Surface::pages: {
             // Sheets lie side by side along the thickness, each a slightly different shade.
             const float sheet = std::floor((p.x / shape.half + 1) * 14);
@@ -408,8 +405,6 @@ const Book* add_sample(Layer& layer, const World& world, const Ray& ray, const R
         const Material material = material_at(*book->book, book->shape, *hit);
         const float shine = material.shine * light.shine;
         layer.book = layer.book + material.colour * light.matt + Vec3{shine, shine, shine};
-        layer.cloth_light += material.cloth * light.matt;
-        layer.ink_light += material.ink * light.matt;
         layer.book_cover += 1;
         return book->book;
     }
@@ -511,8 +506,6 @@ Layer trace_pixel(const World& world, const View& view, int x, int y, int sample
     }
     const float share = 1 / static_cast<float>(taken);
     sum.book = sum.book * share;
-    sum.cloth_light *= share;
-    sum.ink_light *= share;
     sum.book_cover *= share;
     sum.shelf_light *= share;
     sum.shelf_cover *= share;
@@ -583,7 +576,7 @@ Image colour(const Layers& layers, const Theme& theme) {
     for (std::size_t i = 0; i < layers.pixels.size(); ++i) {
         const Layer& layer = layers.pixels[i];
         const float empty = std::max(0.0f, 1 - layer.book_cover - layer.shelf_cover);
-        const Vec3 c = layer.book + theme.cloth * layer.cloth_light + theme.ink * layer.ink_light + theme.shelf * layer.shelf_light + theme.background * empty;
+        const Vec3 c = layer.book + theme.shelf * layer.shelf_light + theme.background * empty;
         image.rgb[i * 3] = to_byte(c.x);
         image.rgb[i * 3 + 1] = to_byte(c.y);
         image.rgb[i * 3 + 2] = to_byte(c.z);

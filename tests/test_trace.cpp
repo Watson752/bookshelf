@@ -66,12 +66,13 @@ Book red_book() {
     for (std::size_t i = 0; i < cover.rgb.size(); i += 3) {
         cover.rgb[i] = 255;
     }
-    return make_book(std::move(cover), "Red", "Someone Else", Font(FONT_FILE), 1, 0.2f, 1);
+    return make_book(std::move(cover), "Red", "Someone Else", Font(FONT_FILE), 1, 0.2f);
 }
 
-TEST_CASE("book: takes its depth from the cover") {
+TEST_CASE("book: takes its depth and spine colour from the cover") {
     const Book book = red_book();
     CHECK(book.size == near(0.2f, 1, 0.5f));
+    CHECK(book.cloth == near(1, 0, 0));
 }
 
 TEST_CASE("book: each side shows the right surface") {
@@ -141,7 +142,7 @@ TEST_CASE("render: exact background, a shadow on the shelf, and the same picture
     };
     const Layers layers = trace(scene, 60, 30, 16);
 
-    const Image image = colour(layers, {.background = hex(0xf4f0e8), .shelf = hex(0xffffff), .cloth = hex(0x808080), .ink = hex(0x202020), .accent = {}});
+    const Image image = colour(layers, {.background = hex(0xf4f0e8), .shelf = hex(0xffffff), .ink = {}, .accent = {}});
     CHECK(image.rgb[0] == 0xf4);
     CHECK(image.rgb[1] == 0xf0);
     CHECK(image.rgb[2] == 0xe8);
@@ -164,7 +165,7 @@ TEST_CASE("render: exact background, a shadow on the shelf, and the same picture
     };
     CHECK(shelf_at({0.35f, 0, 0}) < 0.5f * shelf_at({-0.35f, 0, 0}));
 
-    const Image again = colour(trace(scene, 60, 30, 16), {.background = hex(0xf4f0e8), .shelf = hex(0xffffff), .cloth = hex(0x808080), .ink = hex(0x202020), .accent = {}});
+    const Image again = colour(trace(scene, 60, 30, 16), {.background = hex(0xf4f0e8), .shelf = hex(0xffffff), .ink = {}, .accent = {}});
     CHECK(image.rgb == again.rgb);
 }
 
@@ -180,7 +181,7 @@ TEST_CASE("retrace: the same picture as tracing everything again") {
     scene.books[1].base.x = -0.55f;
     scene.books[2].base.x = -0.3f;
     const auto same = [](const Layers& a, const Layers& b) {
-        const Theme theme{.background = hex(0xf4f0e8), .shelf = hex(0xffffff), .cloth = hex(0x808080), .ink = hex(0x202020), .accent = {}};
+        const Theme theme{.background = hex(0xf4f0e8), .shelf = hex(0xffffff), .ink = {}, .accent = {}};
         return colour(a, theme).rgb == colour(b, theme).rgb;
     };
 
@@ -199,30 +200,16 @@ TEST_CASE("retrace: the same picture as tracing everything again") {
     }
 }
 
-TEST_CASE("spine: takes its colour from the theme, not from the cover") {
-    const Scene scene{
-        .camera = {.position = {0, 0.5f, 5}, .target = {0, 0.5f, 0}, .vertical_fov = pi / 60},
-        .books = {red_book()},
-        .shelf = {.centre = {0, -0.1f, 0}, .half_size = {2, 0.1f, 1}, .rotation = {}},
-        .light = {.position = {0, 2, 5}, .radius = 0.1f, .strength = 0.5f, .reach = 5, .to_fill = {0, 0, 1}, .fill = 0, .ambient = 0.2f},
-    };
-    const Layers layers = trace(scene, 40, 40, 16);
-    const auto brightest = [&](Vec3 cloth, Vec3 ink) {
-        const Image image = colour(layers, {.background = {}, .shelf = {}, .cloth = cloth, .ink = ink, .accent = {}});
-        Vec3 most;
-        for (int y = 0; y < 40; ++y) {
-            for (int x = 15; x < 25; ++x) {  // the spine fills this part
-                for (int c = 0; c < 3; ++c) {
-                    most[c] = std::max(most[c], image.get(x, y)[c]);
-                }
-            }
+TEST_CASE("spine: one calm colour, the average of the cover's left edge") {
+    Image cover(60, 90);  // blue above and red below
+    for (int y = 0; y < 90; ++y) {
+        for (int x = 0; x < 60; ++x) {
+            cover.set(x, y, y < 45 ? Vec3{0, 0, 0.2f} : Vec3{0.2f, 0, 0});
         }
-        return most;
-    };
-    const Vec3 grey = brightest({0.5f, 0.5f, 0.5f}, {});
-    CHECK(grey.x > 0.1f);
-    CHECK(grey.x == doctest::Approx(grey.y));
-    CHECK(grey.x == doctest::Approx(grey.z));
-    const Vec3 letters = brightest({}, {0, 1, 0});
-    CHECK(letters.y > letters.x + 0.1f);
+    }
+    const Book book = make_book(std::move(cover), "T", "", Font(FONT_FILE), 1, 0.2f);
+    const Vec3 above = book.spine.get(5, 100), below = book.spine.get(5, 900);
+    CHECK(above == near(below));
+    CHECK(above.x == doctest::Approx(0.1f).epsilon(0.03));
+    CHECK(above.z == doctest::Approx(0.1f).epsilon(0.03));
 }

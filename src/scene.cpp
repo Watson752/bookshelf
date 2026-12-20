@@ -38,13 +38,14 @@ std::string spine_name(const std::string& author) {
     return author.size() <= 8 || space == std::string::npos ? author : author.substr(space + 1);
 }
 
-Image draw_spine(const std::string& title, const std::string& author, const Font& font, float shape) {
+Image draw_spine(Vec3 cloth, const std::string& title, const std::string& author, const Font& font, float shape) {
     // Draw it lying on its side, then stand it up so the words read from bottom to top.
     constexpr int length = 1000;
     const int across = std::max(static_cast<int>(std::lround(length * shape)), 1);
     const float width = static_cast<float>(across), middle = width / 2;
 
-    const Vec3 ink{1, 1, 1};  // only how much of it: the theme decides the colour
+    const bool dark_ink = brightness(cloth) > 0.4f;
+    const Vec3 ink = dark_ink ? hex(0x1d252b) : hex(0xf4f0e8);
 
     struct Words {
         std::string text;
@@ -88,11 +89,11 @@ Image draw_spine(const std::string& title, const std::string& author, const Font
         baseline += 0.8f * size;
     }
 
-    Image flat(length, across);  // starts out without ink
+    Image flat(length, across);
     for (int y = 0; y < across; ++y) {
         for (int x = 0; x < length; ++x) {  // two thin lines, like a cloth binding
             const float from_end = static_cast<float>(std::min(x, length - 1 - x));
-            flat.set(x, y, 0.5f * smoothstep(4, 2, std::abs(from_end - 60)) * ink);
+            flat.set(x, y, mix(cloth, ink, 0.5f * smoothstep(4, 2, std::abs(from_end - 60))));
         }
     }
     for (const Words& w : words) {
@@ -110,13 +111,22 @@ Image draw_spine(const std::string& title, const std::string& author, const Font
 
 }  // namespace
 
-Book make_book(Image cover, const std::string& title, const std::string& author, const Font& font, float height,
-               float thickness, float tone) {
+Book make_book(Image cover, const std::string& title, const std::string& author, const Font& font, float height, float thickness) {
+    // Average the cover's left edge, in linear colour.
+    const int strip = std::max(cover.width / 16, 1);
+    Vec3 sum;
+    for (int y = 0; y < cover.height; ++y) {
+        for (int x = 0; x < strip; ++x) {
+            sum = sum + cover.get(x, y);
+        }
+    }
     const float depth = height * static_cast<float>(cover.width) / static_cast<float>(cover.height);
+    const Vec3 cloth = sum * (1 / static_cast<float>(strip * cover.height));
+    Image spine = draw_spine(cloth, title, author, font, thickness / height);
     return {.base = {},
             .rotation = {},
             .size = {thickness, height, depth},
-            .tone = tone,
+            .cloth = cloth,
             .cover = std::move(cover),
-            .spine = draw_spine(title, author, font, thickness / height)};
+            .spine = std::move(spine)};
 }
